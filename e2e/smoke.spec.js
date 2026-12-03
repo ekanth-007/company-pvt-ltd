@@ -1,13 +1,16 @@
 import { test, expect } from '@playwright/test';
 
-test.describe('Phase 1 foundation shells', () => {
-  test('renders public home and navigates to auth placeholder', async ({ page }) => {
+test.describe('Phase 1 & 2 public and portal shells', () => {
+  test('renders public home and navigates to contact and auth placeholder', async ({ page }) => {
     await page.goto('/');
     await expect(
-      page.getByRole('heading', { name: /Friendship — IT Services & IT Consulting Platform/i })
+      page.getByRole('heading', {
+        level: 1,
+        name: /Practical Software Engineering & IT Consulting for Growing Businesses/i,
+      })
     ).toBeVisible();
 
-    await page.getByRole('link', { name: 'Portal Access' }).click();
+    await page.getByRole('link', { name: 'Portal Sign In' }).first().click();
     await expect(page).toHaveURL(/\/auth\/sign-in$/);
     await expect(page.getByRole('heading', { name: /Portal Sign In/i })).toBeVisible();
   });

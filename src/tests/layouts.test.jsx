@@ -3,17 +3,25 @@ import userEvent from '@testing-library/user-event';
 import { renderWithRouter } from '@/tests/testUtils';
 
 describe('Layout shells and responsive navigation', () => {
-  it('renders PublicLayout with skip link, navigation, and mobile drawer trigger', async () => {
+  it('renders PublicLayout with skip link, navigation, explore menu, and mobile drawer trigger', async () => {
     const user = userEvent.setup();
     renderWithRouter(['/']);
 
     expect(screen.getByRole('link', { name: 'Skip to main content' })).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Primary navigation' })).toBeInTheDocument();
     expect(
-      screen.getByRole('heading', { name: /Friendship — IT Services & IT Consulting Platform/i })
+      screen.getByRole('heading', {
+        level: 1,
+        name: /Practical Software Engineering & IT Consulting for Growing Businesses/i,
+      })
     ).toBeInTheDocument();
 
-    const menuBtn = screen.getByRole('button', { name: 'Open navigation menu' });
+    const exploreBtn = screen.getByRole('button', { name: /Explore/i });
+    await user.click(exploreBtn);
+    expect(await screen.findByRole('menuitem', { name: 'Technologies' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+
+    const menuBtn = await screen.findByRole('button', { name: 'Open navigation menu' });
     await user.click(menuBtn);
 
     await waitFor(() => {

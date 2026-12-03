@@ -7,12 +7,30 @@ import { AuthPlaceholderPage } from '@/features/auth/pages/AuthPlaceholderPage';
 import { NotFoundPage } from '@/features/auth/pages/NotFoundPage';
 import { SessionExpiredPage } from '@/features/auth/pages/SessionExpiredPage';
 import { UnauthorizedPage } from '@/features/auth/pages/UnauthorizedPage';
-import { PublicHomeFoundationPage } from '@/features/website/pages/PublicHomeFoundationPage';
 import { PortalFoundationPage } from '@/features/dashboard/pages/PortalFoundationPage';
+import { AboutPage } from '@/features/website/pages/AboutPage';
+import { BlogDetailPage } from '@/features/website/pages/BlogDetailPage';
+import { BlogPage } from '@/features/website/pages/BlogPage';
+import { CareerDetailPage } from '@/features/website/pages/CareerDetailPage';
+import { CareersPage } from '@/features/website/pages/CareersPage';
+import { CaseStudiesPage } from '@/features/website/pages/CaseStudiesPage';
+import { CaseStudyDetailPage } from '@/features/website/pages/CaseStudyDetailPage';
+import { ContactPage } from '@/features/website/pages/ContactPage';
+import { FaqPage } from '@/features/website/pages/FaqPage';
+import { HomePage } from '@/features/website/pages/HomePage';
+import { IndustriesPage } from '@/features/website/pages/IndustriesPage';
+import { ItConsultingPage } from '@/features/website/pages/ItConsultingPage';
+import { PortfolioPage } from '@/features/website/pages/PortfolioPage';
+import { PricingPage } from '@/features/website/pages/PricingPage';
+import { PrivacyPage } from '@/features/website/pages/PrivacyPage';
+import { ServiceDetailPage } from '@/features/website/pages/ServiceDetailPage';
+import { ServicesPage } from '@/features/website/pages/ServicesPage';
+import { TechnologiesPage } from '@/features/website/pages/TechnologiesPage';
+import { TermsPage } from '@/features/website/pages/TermsPage';
 
 /**
  * Route definitions shared between browser runtime and MemoryRouter tests.
- * Phase 2 will add full public website routes; Phase 3 will wire auth guards & session bootstrap.
+ * Phase 2 wires all 19 public corporate website routes; Phase 3 will wire auth guards & session bootstrap.
  */
 export function createAppRoutes() {
   return [
@@ -22,7 +40,79 @@ export function createAppRoutes() {
       children: [
         {
           index: true,
-          element: <PublicHomeFoundationPage />,
+          element: <HomePage />,
+        },
+        {
+          path: 'about',
+          element: <AboutPage />,
+        },
+        {
+          path: 'services',
+          element: <ServicesPage />,
+        },
+        {
+          path: 'services/:slug',
+          element: <ServiceDetailPage />,
+        },
+        {
+          path: 'it-consulting',
+          element: <ItConsultingPage />,
+        },
+        {
+          path: 'industries',
+          element: <IndustriesPage />,
+        },
+        {
+          path: 'technologies',
+          element: <TechnologiesPage />,
+        },
+        {
+          path: 'portfolio',
+          element: <PortfolioPage />,
+        },
+        {
+          path: 'case-studies',
+          element: <CaseStudiesPage />,
+        },
+        {
+          path: 'case-studies/:slug',
+          element: <CaseStudyDetailPage />,
+        },
+        {
+          path: 'pricing',
+          element: <PricingPage />,
+        },
+        {
+          path: 'blog',
+          element: <BlogPage />,
+        },
+        {
+          path: 'blog/:slug',
+          element: <BlogDetailPage />,
+        },
+        {
+          path: 'careers',
+          element: <CareersPage />,
+        },
+        {
+          path: 'careers/:slug',
+          element: <CareerDetailPage />,
+        },
+        {
+          path: 'contact',
+          element: <ContactPage />,
+        },
+        {
+          path: 'faq',
+          element: <FaqPage />,
+        },
+        {
+          path: 'privacy',
+          element: <PrivacyPage />,
+        },
+        {
+          path: 'terms',
+          element: <TermsPage />,
         },
         {
           path: 'auth/sign-in',

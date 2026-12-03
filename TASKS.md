@@ -14,22 +14,22 @@ Use this checklist as the live progress tracker. Antigravity must update it afte
 - [x] Build and lint pass
 
 ## Phase 2 — Public website
-- [ ] Home
-- [ ] About
-- [ ] Services
-- [ ] Service detail
-- [ ] IT Consulting
-- [ ] Industries
-- [ ] Technologies
-- [ ] Portfolio
-- [ ] Case Studies and detail
-- [ ] Pricing/engagement models
-- [ ] Blog and article detail
-- [ ] Careers and job detail
-- [ ] Contact enquiry form
-- [ ] FAQ
-- [ ] Privacy and Terms
-- [ ] SEO and responsive checks
+- [x] Home
+- [x] About
+- [x] Services
+- [x] Service detail
+- [x] IT Consulting
+- [x] Industries
+- [x] Technologies
+- [x] Portfolio
+- [x] Case Studies and detail
+- [x] Pricing/engagement models
+- [x] Blog and article detail
+- [x] Careers and job detail
+- [x] Contact enquiry form
+- [x] FAQ
+- [x] Privacy and Terms
+- [x] SEO and responsive checks
 
 ## Phase 3 — Authentication and portal shells
 - [ ] Sign-in

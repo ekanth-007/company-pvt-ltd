@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
-import { Menu } from 'lucide-react';
+import { ChevronDown, Menu } from 'lucide-react';
 import { Button, IconButton } from '@/components/ui/Button';
 import {
   Drawer,
@@ -10,15 +10,36 @@ import {
   DrawerTitle,
   DrawerTrigger,
 } from '@/components/ui/Drawer';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/DropdownMenu';
 import { cn } from '@/lib/utils/cn';
 
-const PUBLIC_NAV_LINKS = [
+const PRIMARY_NAV_LINKS = [
   { to: '/', label: 'Home', end: true },
-  { to: '/about', label: 'About' },
   { to: '/services', label: 'Services' },
   { to: '/it-consulting', label: 'IT Consulting' },
   { to: '/industries', label: 'Industries' },
   { to: '/portfolio', label: 'Portfolio' },
+  { to: '/pricing', label: 'Pricing' },
+  { to: '/about', label: 'About' },
+];
+
+const MORE_NAV_LINKS = [
+  { to: '/technologies', label: 'Technologies' },
+  { to: '/case-studies', label: 'Case Studies' },
+  { to: '/blog', label: 'Blog & Insights' },
+  { to: '/careers', label: 'Careers' },
+  { to: '/faq', label: 'FAQ' },
+  { to: '/contact', label: 'Contact' },
+];
+
+const MOBILE_NAV_LINKS = [
+  ...PRIMARY_NAV_LINKS,
+  ...MORE_NAV_LINKS.filter((item) => item.to !== '/contact'),
   { to: '/contact', label: 'Contact' },
 ];
 
@@ -51,14 +72,14 @@ export function PublicLayout({ children }) {
           </Link>
 
           <nav aria-label="Primary navigation" className="hidden items-center gap-1 lg:flex">
-            {PUBLIC_NAV_LINKS.map((item) => (
+            {PRIMARY_NAV_LINKS.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
                 end={item.end}
                 className={({ isActive }) =>
                   cn(
-                    'rounded-md px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue',
+                    'rounded-md px-2.5 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue',
                     isActive
                       ? 'bg-brand-blue/10 text-brand-blue'
                       : 'text-ink-primary hover:bg-surface-canvas hover:text-navy-950'
@@ -68,6 +89,25 @@ export function PublicLayout({ children }) {
                 {item.label}
               </NavLink>
             ))}
+
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-1 rounded-md px-2.5 py-2 text-sm font-medium text-ink-primary transition-colors hover:bg-surface-canvas hover:text-navy-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue"
+                >
+                  <span>Explore</span>
+                  <ChevronDown className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                {MORE_NAV_LINKS.map((item) => (
+                  <DropdownMenuItem key={item.to} asChild>
+                    <Link to={item.to}>{item.label}</Link>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
           </nav>
 
           <div className="flex items-center gap-2">
@@ -95,8 +135,11 @@ export function PublicLayout({ children }) {
                     Building Strong Connections Through Technology
                   </DrawerDescription>
                 </DrawerHeader>
-                <nav aria-label="Mobile navigation" className="flex flex-1 flex-col gap-1 p-4">
-                  {PUBLIC_NAV_LINKS.map((item) => (
+                <nav
+                  aria-label="Mobile navigation"
+                  className="flex flex-1 flex-col gap-1 overflow-y-auto p-4"
+                >
+                  {MOBILE_NAV_LINKS.map((item) => (
                     <NavLink
                       key={item.to}
                       to={item.to}
@@ -104,7 +147,7 @@ export function PublicLayout({ children }) {
                       onClick={() => setMobileOpen(false)}
                       className={({ isActive }) =>
                         cn(
-                          'rounded-md px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue',
+                          'rounded-md px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue',
                           isActive
                             ? 'bg-brand-blue/10 text-brand-blue'
                             : 'text-ink-primary hover:bg-surface-canvas'
@@ -134,16 +177,50 @@ export function PublicLayout({ children }) {
       </main>
 
       <footer className="border-t border-surface-border bg-navy-950 text-white">
-        <div className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:px-6 md:grid-cols-4 lg:px-8">
-          <div className="space-y-2 md:col-span-2">
+        <div className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:px-6 md:grid-cols-2 lg:grid-cols-5 lg:px-8">
+          <div className="space-y-2 lg:col-span-2">
             <p className="text-base font-bold">Friendship</p>
             <p className="max-w-md text-sm text-slate-300">
               Building Strong Connections Through Technology. IT Services &amp; IT Consulting for
-              startups, SMEs, and growing enterprises.
+              startups, SMEs, and growing enterprises in Pune and across India.
             </p>
           </div>
           <div className="space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-300">Company</p>
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+              Capabilities
+            </p>
+            <ul className="space-y-1.5 text-sm text-slate-200">
+              <li>
+                <Link to="/services" className="rounded hover:text-brand-cyan">
+                  Services
+                </Link>
+              </li>
+              <li>
+                <Link to="/it-consulting" className="rounded hover:text-brand-cyan">
+                  IT Consulting
+                </Link>
+              </li>
+              <li>
+                <Link to="/industries" className="rounded hover:text-brand-cyan">
+                  Industries
+                </Link>
+              </li>
+              <li>
+                <Link to="/technologies" className="rounded hover:text-brand-cyan">
+                  Technologies
+                </Link>
+              </li>
+              <li>
+                <Link to="/pricing" className="rounded hover:text-brand-cyan">
+                  Pricing &amp; Models
+                </Link>
+              </li>
+            </ul>
+          </div>
+          <div className="space-y-2">
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+              Work &amp; Company
+            </p>
             <ul className="space-y-1.5 text-sm text-slate-200">
               <li>
                 <Link to="/about" className="rounded hover:text-brand-cyan">
@@ -151,8 +228,18 @@ export function PublicLayout({ children }) {
                 </Link>
               </li>
               <li>
-                <Link to="/services" className="rounded hover:text-brand-cyan">
-                  Services
+                <Link to="/portfolio" className="rounded hover:text-brand-cyan">
+                  Portfolio
+                </Link>
+              </li>
+              <li>
+                <Link to="/case-studies" className="rounded hover:text-brand-cyan">
+                  Case Studies
+                </Link>
+              </li>
+              <li>
+                <Link to="/blog" className="rounded hover:text-brand-cyan">
+                  Blog
                 </Link>
               </li>
               <li>
