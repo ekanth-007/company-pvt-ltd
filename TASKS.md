@@ -32,14 +32,14 @@ Use this checklist as the live progress tracker. Antigravity must update it afte
 - [x] SEO and responsive checks
 
 ## Phase 3 — Authentication and portal shells
-- [ ] Sign-in
-- [ ] Password recovery (API dependent)
-- [ ] Session bootstrap and logout
-- [ ] Role-aware navigation
-- [ ] Admin layout
-- [ ] Employee layout
-- [ ] Client layout
-- [ ] Unauthorized/session-expired handling
+- [x] Sign-in
+- [x] Password recovery (API dependent)
+- [x] Session bootstrap and logout
+- [x] Role-aware navigation
+- [x] Admin layout
+- [x] Employee layout
+- [x] Client layout
+- [x] Unauthorized/session-expired handling
 
 ## Phase 4 — Admin dashboard and CRM
 - [ ] Dashboard KPIs/charts

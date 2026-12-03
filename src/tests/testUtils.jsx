@@ -1,6 +1,6 @@
 import { QueryClient } from '@tanstack/react-query';
 import { render } from '@testing-library/react';
-import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { MemoryRouter, useRoutes } from 'react-router-dom';
 import { AppProviders } from '@/app/providers/AppProviders';
 import { createAppRoutes } from '@/app/router';
 
@@ -13,15 +13,19 @@ export function createTestQueryClient() {
   });
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
+function AppTestRoutes() {
+  return useRoutes(createAppRoutes());
+}
+
 export function renderWithRouter(initialEntries = ['/']) {
   const queryClient = createTestQueryClient();
-  const memoryRouter = createMemoryRouter(createAppRoutes(), {
-    initialEntries,
-  });
 
   return render(
-    <AppProviders queryClient={queryClient}>
-      <RouterProvider router={memoryRouter} />
-    </AppProviders>
+    <MemoryRouter initialEntries={initialEntries}>
+      <AppProviders queryClient={queryClient}>
+        <AppTestRoutes />
+      </AppProviders>
+    </MemoryRouter>
   );
 }

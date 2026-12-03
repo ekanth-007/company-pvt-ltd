@@ -1,7 +1,7 @@
 import { screen } from '@testing-library/react';
 import { renderWithRouter } from '@/tests/testUtils';
 
-describe('Router fallbacks and auth placeholders', () => {
+describe('Router fallbacks, auth routes, and unauthenticated portal redirects', () => {
   it('renders 404 NotFoundPage for unknown routes', () => {
     renderWithRouter(['/does-not-exist']);
     expect(screen.getByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
@@ -20,9 +20,24 @@ describe('Router fallbacks and auth placeholders', () => {
     expect(screen.getByText('401 Session Expired')).toBeInTheDocument();
   });
 
-  it('renders portal auth route placeholders', () => {
-    renderWithRouter(['/auth/sign-in']);
-    expect(screen.getByRole('heading', { name: 'Portal Sign In' })).toBeInTheDocument();
-    expect(screen.getByText('Phase 3 Auth Placeholder')).toBeInTheDocument();
+  it('renders SignInPage, ForgotPasswordPage, and ResetPasswordPage', async () => {
+    const { unmount } = renderWithRouter(['/auth/sign-in']);
+    expect(await screen.findByRole('heading', { name: 'Portal Sign In' })).toBeInTheDocument();
+    expect(screen.getByText('Portal Authentication')).toBeInTheDocument();
+    unmount();
+
+    const forgotView = renderWithRouter(['/auth/forgot-password']);
+    expect(await screen.findByRole('heading', { name: 'Password Recovery' })).toBeInTheDocument();
+    forgotView.unmount();
+
+    renderWithRouter(['/auth/reset-password']);
+    expect(await screen.findByRole('heading', { name: 'Reset Password' })).toBeInTheDocument();
+  });
+
+  it('redirects unauthenticated /admin visits to SignInPage without flashing portal content', async () => {
+    renderWithRouter(['/admin']);
+
+    expect(await screen.findByRole('heading', { name: 'Portal Sign In' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Admin Dashboard' })).not.toBeInTheDocument();
   });
 });

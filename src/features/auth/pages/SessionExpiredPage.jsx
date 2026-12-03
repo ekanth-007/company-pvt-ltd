@@ -1,13 +1,19 @@
-import { Link } from 'react-router-dom';
-import { Clock } from 'lucide-react';
+import { Link, useLocation } from 'react-router-dom';
+import { Clock, Home, LogIn } from 'lucide-react';
+import { Alert } from '@/components/feedback/Alert';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 
 /**
  * HTTP 401 Session Expiry — Distinct from 403 Unauthorized.
  * Prompts the user to re-authenticate cleanly without leaking stale data.
  */
 export function SessionExpiredPage() {
+  useDocumentTitle('Session Expired');
+  const location = useLocation();
+  const from = location.state?.from;
+
   return (
     <div className="mx-auto flex max-w-xl items-center justify-center px-4 py-16">
       <Card className="w-full text-center">
@@ -20,16 +26,28 @@ export function SessionExpiredPage() {
           </p>
           <CardTitle className="text-2xl">Your session has expired</CardTitle>
           <CardDescription>
-            For your security, please sign in again to continue working in your portal.
+            For your security, cached portal session data was cleared. Please sign in again to
+            continue working in your portal.
           </CardDescription>
         </CardHeader>
-        <CardContent className="flex flex-wrap justify-center gap-3">
-          <Button asChild variant="primary">
-            <Link to="/auth/sign-in">Sign In Again</Link>
-          </Button>
-          <Button asChild variant="outline">
-            <Link to="/">Return to Home</Link>
-          </Button>
+        <CardContent className="space-y-5">
+          <Alert variant="info" className="text-left">
+            <p>Re-authenticating restores your session with fresh backend-verified permissions.</p>
+          </Alert>
+          <div className="flex flex-wrap justify-center gap-3">
+            <Button asChild variant="primary">
+              <Link to="/auth/sign-in" state={from ? { from } : undefined}>
+                <LogIn className="h-4 w-4" aria-hidden="true" />
+                <span>Sign In Again</span>
+              </Link>
+            </Button>
+            <Button asChild variant="outline">
+              <Link to="/">
+                <Home className="h-4 w-4" aria-hidden="true" />
+                <span>Return to Home</span>
+              </Link>
+            </Button>
+          </div>
         </CardContent>
       </Card>
     </div>

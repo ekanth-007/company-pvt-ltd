@@ -3,11 +3,18 @@ import { PublicLayout } from '@/app/layouts/PublicLayout';
 import { AdminLayout } from '@/app/layouts/AdminLayout';
 import { EmployeeLayout } from '@/app/layouts/EmployeeLayout';
 import { ClientLayout } from '@/app/layouts/ClientLayout';
-import { AuthPlaceholderPage } from '@/features/auth/pages/AuthPlaceholderPage';
+import { RouteGuard } from '@/features/auth/components/RouteGuard';
+import { ForgotPasswordPage } from '@/features/auth/pages/ForgotPasswordPage';
 import { NotFoundPage } from '@/features/auth/pages/NotFoundPage';
+import { ResetPasswordPage } from '@/features/auth/pages/ResetPasswordPage';
 import { SessionExpiredPage } from '@/features/auth/pages/SessionExpiredPage';
+import { SignInPage } from '@/features/auth/pages/SignInPage';
 import { UnauthorizedPage } from '@/features/auth/pages/UnauthorizedPage';
-import { PortalFoundationPage } from '@/features/dashboard/pages/PortalFoundationPage';
+import { ConnectedDashboard } from '@/features/dashboard/components/ConnectedDashboard';
+import { PortalModuleShell } from '@/features/dashboard/components/PortalModuleShell';
+import { AdminDashboardPage } from '@/features/dashboard/pages/AdminDashboardPage';
+import { ClientDashboardPage } from '@/features/dashboard/pages/ClientDashboardPage';
+import { EmployeeDashboardPage } from '@/features/dashboard/pages/EmployeeDashboardPage';
 import { AboutPage } from '@/features/website/pages/AboutPage';
 import { BlogDetailPage } from '@/features/website/pages/BlogDetailPage';
 import { BlogPage } from '@/features/website/pages/BlogPage';
@@ -27,10 +34,12 @@ import { ServiceDetailPage } from '@/features/website/pages/ServiceDetailPage';
 import { ServicesPage } from '@/features/website/pages/ServicesPage';
 import { TechnologiesPage } from '@/features/website/pages/TechnologiesPage';
 import { TermsPage } from '@/features/website/pages/TermsPage';
+import { PORTALS } from '@/lib/constants/roles';
 
 /**
  * Route definitions shared between browser runtime and MemoryRouter tests.
- * Phase 2 wires all 19 public corporate website routes; Phase 3 will wire auth guards & session bootstrap.
+ * Phase 3 wires SignIn/ForgotPassword/ResetPassword, RouteGuard UX wrappers,
+ * and role-aware Admin, Employee, and Client dashboard shells.
  */
 export function createAppRoutes() {
   return [
@@ -116,15 +125,15 @@ export function createAppRoutes() {
         },
         {
           path: 'auth/sign-in',
-          element: <AuthPlaceholderPage mode="sign-in" />,
+          element: <SignInPage />,
         },
         {
           path: 'auth/forgot-password',
-          element: <AuthPlaceholderPage mode="forgot-password" />,
+          element: <ForgotPasswordPage />,
         },
         {
           path: 'auth/reset-password',
-          element: <AuthPlaceholderPage mode="reset-password" />,
+          element: <ResetPasswordPage />,
         },
         {
           path: 'unauthorized',
@@ -142,29 +151,26 @@ export function createAppRoutes() {
     },
     {
       path: '/admin',
-      element: <AdminLayout />,
+      element: (
+        <RouteGuard allowedPortals={[PORTALS.ADMIN]}>
+          <AdminLayout />
+        </RouteGuard>
+      ),
       children: [
         {
           index: true,
-          element: (
-            <PortalFoundationPage
-              title="Admin Portal Foundation"
-              subtitle="Business management workspace shell for CRM, sales, projects, billing, and settings."
-              boundaryNotice="Internal staff portal. Backend-confirmed roles and permissions will gate routes in Phase 3."
-              badgeLabel="Admin Shell"
-              badgeVariant="internal"
-            />
-          ),
+          element: <ConnectedDashboard Component={AdminDashboardPage} />,
         },
         {
           path: '*',
           element: (
-            <PortalFoundationPage
+            <PortalModuleShell
               title="Admin Module Shell"
-              subtitle="This route is scaffolded inside AdminLayout and awaits its scheduled feature phase."
-              boundaryNotice="Internal staff portal. No endpoints or fake operational data are active in Phase 1."
+              subtitle="This route is protected and scaffolded inside AdminLayout for its scheduled Phase 4–10 module."
+              boundaryNotice="Internal staff portal. Backend-authoritative permissions govern all API operations."
               badgeLabel="Admin Shell"
               badgeVariant="internal"
+              dashboardPath="/admin"
             />
           ),
         },
@@ -172,29 +178,26 @@ export function createAppRoutes() {
     },
     {
       path: '/employee',
-      element: <EmployeeLayout />,
+      element: (
+        <RouteGuard allowedPortals={[PORTALS.EMPLOYEE]}>
+          <EmployeeLayout />
+        </RouteGuard>
+      ),
       children: [
         {
           index: true,
-          element: (
-            <PortalFoundationPage
-              title="Employee Portal Foundation"
-              subtitle="Delivery workspace shell for assigned projects, tasks, team directory, and documents."
-              boundaryNotice="Employee workspace will display only API-authorized records once Phase 3 and Phase 7 are integrated."
-              badgeLabel="Employee Shell"
-              badgeVariant="info"
-            />
-          ),
+          element: <ConnectedDashboard Component={EmployeeDashboardPage} />,
         },
         {
           path: '*',
           element: (
-            <PortalFoundationPage
+            <PortalModuleShell
               title="Employee Module Shell"
-              subtitle="This route is scaffolded inside EmployeeLayout and awaits its scheduled feature phase."
-              boundaryNotice="Employee workspace will display only API-authorized records once Phase 3 and Phase 7 are integrated."
+              subtitle="This route is protected and scaffolded inside EmployeeLayout for its scheduled Phase 7 module."
+              boundaryNotice="Employee workspace will display only API-authorized employee records."
               badgeLabel="Employee Shell"
               badgeVariant="info"
+              dashboardPath="/employee"
             />
           ),
         },
@@ -202,29 +205,26 @@ export function createAppRoutes() {
     },
     {
       path: '/client',
-      element: <ClientLayout />,
+      element: (
+        <RouteGuard allowedPortals={[PORTALS.CLIENT]}>
+          <ClientLayout />
+        </RouteGuard>
+      ),
       children: [
         {
           index: true,
-          element: (
-            <PortalFoundationPage
-              title="Client Portal Foundation"
-              subtitle="Client-visible engagement workspace for milestones, deliverables, quotations, invoices, and support."
-              boundaryNotice="Client-visible boundary: internal notes, private employee profiles, and staff-only activity must never render here."
-              badgeLabel="Client-Visible Shell"
-              badgeVariant="success"
-            />
-          ),
+          element: <ConnectedDashboard Component={ClientDashboardPage} />,
         },
         {
           path: '*',
           element: (
-            <PortalFoundationPage
+            <PortalModuleShell
               title="Client Module Shell"
-              subtitle="This route is scaffolded inside ClientLayout and awaits its scheduled feature phase."
+              subtitle="This route is protected and scaffolded inside ClientLayout for its scheduled Phase 8 module."
               boundaryNotice="Client-visible boundary: internal notes, private employee profiles, and staff-only activity must never render here."
               badgeLabel="Client-Visible Shell"
               badgeVariant="success"
+              dashboardPath="/client"
             />
           ),
         },
