@@ -258,7 +258,7 @@ export function ContactPage() {
                           error={errors.name?.message}
                         >
                           <Input
-                            placeholder="Aarav Kulkarni"
+                            placeholder="Full Name"
                             autoComplete="name"
                             disabled={mutation.isPending}
                             {...register('name')}
@@ -302,7 +302,7 @@ export function ContactPage() {
                           error={errors.company?.message}
                         >
                           <Input
-                            placeholder="Acme Technologies Pvt. Ltd."
+                            placeholder="Company Name"
                             autoComplete="organization"
                             disabled={mutation.isPending}
                             {...register('company')}
