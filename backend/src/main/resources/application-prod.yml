@@ -1,0 +1,21 @@
+spring:
+  jpa:
+    show-sql: false
+  datasource:
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:friendship_db}?useSSL=true&requireSSL=true&serverTimezone=UTC
+
+springdoc:
+  swagger-ui:
+    enabled: ${SWAGGER_ENABLED:false}
+  api-docs:
+    enabled: ${SWAGGER_ENABLED:false}
+
+app:
+  cookie:
+    secure: ${COOKIE_SECURE:true}
+    same-site: ${COOKIE_SAME_SITE:None}
+
+logging:
+  level:
+    root: WARN
+    com.friendship: INFO

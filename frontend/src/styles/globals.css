@@ -1,0 +1,79 @@
+@import './tokens.css';
+@import './home-blueprint.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    overflow-x: clip;
+    font-family: var(--bp-font-body, 'IBM Plex Sans', 'Inter', ui-sans-serif, system-ui, sans-serif);
+    color: var(--color-text);
+    background-color: var(--color-canvas);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    overflow-x: clip;
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--color-canvas);
+    color: var(--color-text);
+    line-height: 1.6;
+  }
+
+  /* Clear, visible keyboard focus state across all interactive elements */
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: var(--focus-ring-offset);
+  }
+}
+
+@layer components {
+  .type-display {
+    font-family: var(--bp-font-display, 'Chakra Petch', 'IBM Plex Sans', sans-serif);
+    overflow-wrap: break-word;
+    min-width: 0;
+    @apply text-3xl font-semibold tracking-tight text-navy-950 sm:text-4xl lg:text-5xl;
+  }
+
+  .type-page-title {
+    font-family: var(--bp-font-display, 'Chakra Petch', 'IBM Plex Sans', sans-serif);
+    overflow-wrap: break-word;
+    min-width: 0;
+    @apply text-2xl font-semibold tracking-tight text-navy-950 sm:text-3xl;
+  }
+
+  .type-section-heading {
+    font-family: var(--bp-font-display, 'Chakra Petch', 'IBM Plex Sans', sans-serif);
+    overflow-wrap: break-word;
+    min-width: 0;
+    @apply text-lg font-semibold tracking-tight text-navy-950 sm:text-xl;
+  }
+
+  .type-body {
+    @apply text-sm leading-relaxed text-ink-primary sm:text-base;
+  }
+
+  .type-meta {
+    @apply text-xs font-medium text-ink-muted;
+  }
+
+  .skip-link {
+    @apply sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-navy-950 focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-white focus:shadow-elevated;
+  }
+}
+
+/* Reduced-motion support */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,0 +1,25 @@
+:root {
+  /* Hallmark Blueprint & Enterprise Palette Tokens */
+  --color-navy-950: #071b33;
+  --color-navy-800: #123b63;
+  --color-blue-600: #1769aa;
+  --color-cyan-500: #18b6d9;
+  --color-teal-500: #16a6a0;
+  --color-canvas: #f5f8fc;
+  --color-white: #ffffff;
+  --color-text: #15263a;
+  --color-muted: #516278;
+  --color-border: #cbd5e1;
+
+  /* Semantic Aliases */
+  --color-navy: var(--color-navy-950);
+  --color-surface: var(--color-white);
+  --color-primary: var(--color-blue-600);
+  --color-primary-hover: var(--color-navy-800);
+  --color-accent: var(--color-cyan-500);
+  --color-teal: var(--color-teal-500);
+
+  /* Focus Ring */
+  --focus-ring-color: #1769aa;
+  --focus-ring-offset: 2px;
+}

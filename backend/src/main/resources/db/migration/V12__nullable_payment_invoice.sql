@@ -1,0 +1,1 @@
+ALTER TABLE payments MODIFY COLUMN invoice_id BIGINT NULL;
