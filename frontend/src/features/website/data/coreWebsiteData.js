@@ -822,11 +822,6 @@ export const TECHNOLOGIES_CONTENT = {
     description:
       'We favor widely adopted, well-documented technologies with strong ecosystems—making it straightforward for your internal team to hire, maintain, and evolve what we build together.',
   },
-  disclaimer: {
-    title: 'Transparency Note on Technology Listings',
-    description:
-      'The technologies listed on this page reflect Friendship’s engineering capabilities and preferred stack choices. Listing a technology or platform does not imply official vendor partnership, formal certification, or endorsement.',
-  },
   categories: [
     {
       id: 'frontend',

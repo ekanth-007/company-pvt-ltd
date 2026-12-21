@@ -2,6 +2,7 @@ import * as React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, BookOpen, Clock, Search } from 'lucide-react';
 import { EmptyState } from '@/components/feedback/EmptyState';
+import { AnimatedCounter } from '@/components/ui/AnimatedCounter';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Label } from '@/components/ui/Label';
@@ -9,6 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
 import { CtaBanner } from '@/features/website/components/CtaBanner';
 import { PageHero } from '@/features/website/components/PageHero';
 import { SeoHead } from '@/features/website/components/SeoHead';
+import { usePublicBlogs } from '@/features/blogs/hooks/useBlogQueries';
 import { BLOG_CATEGORIES, BLOG_POSTS } from '@/features/website/data/workWebsiteData';
 import { useBlueprintReveal } from '@/hooks/useBlueprintReveal';
 
@@ -16,15 +18,36 @@ import { useBlueprintReveal } from '@/hooks/useBlueprintReveal';
  * Editorial Blog listing (`/blog`) with category tabs, search input, and clear-filters empty state.
  */
 export function BlogPage() {
-  const rootRef = React.useRef(null);
-  useBlueprintReveal(rootRef, { staggerSelector: '.bp-reveal', staggerMs: 50 });
-
   const [selectedCategory, setSelectedCategory] = React.useState('All');
   const [searchQuery, setSearchQuery] = React.useState('');
 
+  const publicBlogsQuery = usePublicBlogs();
+  const hasServerPosts = Array.isArray(publicBlogsQuery.data?.items);
+  const allPosts = React.useMemo(
+    () => (hasServerPosts ? publicBlogsQuery.data.items : BLOG_POSTS),
+    [hasServerPosts, publicBlogsQuery.data]
+  );
+  const categories = React.useMemo(() => {
+    if (Array.isArray(publicBlogsQuery.data?.categories) && publicBlogsQuery.data.categories.length > 0) {
+      return publicBlogsQuery.data.categories;
+    }
+    const merged = new Set(BLOG_CATEGORIES);
+    allPosts.forEach((post) => {
+      if (post?.category) merged.add(post.category);
+    });
+    return Array.from(merged);
+  }, [allPosts, publicBlogsQuery.data]);
+
+  const rootRef = React.useRef(null);
+  useBlueprintReveal(rootRef, {
+    staggerSelector: '.bp-reveal',
+    staggerMs: 50,
+    triggerKey: `${selectedCategory}-${allPosts.length}`,
+  });
+
   const filteredPosts = React.useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
-    return BLOG_POSTS.filter((post) => {
+    return allPosts.filter((post) => {
       const matchesCategory = selectedCategory === 'All' || post.category === selectedCategory;
       if (!matchesCategory) return false;
       if (!query) return true;
@@ -33,7 +56,7 @@ export function BlogPage() {
         .toLowerCase();
       return searchable.includes(query);
     });
-  }, [selectedCategory, searchQuery]);
+  }, [allPosts, selectedCategory, searchQuery]);
 
   const handleClearFilters = () => {
     setSelectedCategory('All');
@@ -57,7 +80,7 @@ export function BlogPage() {
           <BookOpen className="h-3.5 w-3.5 text-[color:var(--bp-accent-signal)]" aria-hidden="true" />
           <span>Engineering &amp; Advisory Journal</span>
           <span className="home-blueprint__num text-[color:var(--bp-ink-light)]">
-            {BLOG_POSTS.length} guides
+            <AnimatedCounter value={allPosts.length} /> guides
           </span>
         </div>
       </PageHero>
@@ -75,7 +98,7 @@ export function BlogPage() {
                   Browse by Topic
                 </p>
                 <TabsList aria-label="Blog categories">
-                  {BLOG_CATEGORIES.map((category) => (
+                  {categories.map((category) => (
                     <TabsTrigger key={category} value={category}>
                       {category}
                     </TabsTrigger>
@@ -102,11 +125,11 @@ export function BlogPage() {
               </div>
             </div>
 
-            {BLOG_CATEGORIES.map((category) => (
+            {categories.map((category) => (
               <TabsContent key={category} value={category} className="mt-0">
                 {filteredPosts.length === 0 ? (
                   <EmptyState
-                    className="rounded-none border-[color:var(--bp-rule-dark-strong)] bg-[color:var(--bp-whiteprint)]"
+                    className="border-[color:var(--bp-rule-dark-strong)] bg-[color:var(--bp-whiteprint)]"
                     icon={BookOpen}
                     title="No articles match your filters"
                     description="Try a different keyword or reset the topic and search filters to view all articles."

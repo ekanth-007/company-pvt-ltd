@@ -320,7 +320,8 @@ function extractListPayload(data, params = {}, defaultPageSize = DEFAULT_BILLING
   const safePage = Math.max(1, Number(params.page) || 1);
   const safePageSize = Math.max(1, Number(params.pageSize) || defaultPageSize);
   const totalItems =
-    Number(safeData.total ?? safeData.totalElements ?? rawList.length) || rawList.length;
+    Number(safeData.totalItems ?? safeData.total ?? safeData.totalElements ?? rawList.length) ||
+    rawList.length;
   const resolvedPageSize =
     Number(safeData.pageSize ?? safeData.size ?? safePageSize) || safePageSize;
   const totalPages =

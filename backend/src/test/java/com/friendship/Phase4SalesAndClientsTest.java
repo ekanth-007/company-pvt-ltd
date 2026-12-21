@@ -10,20 +10,34 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.friendship.entity.Invoice;
+import com.friendship.entity.Organization;
+import com.friendship.entity.Payment;
+import com.friendship.entity.Project;
 import com.friendship.entity.Role;
 import com.friendship.entity.User;
+import com.friendship.enums.OrganizationStatus;
+import com.friendship.enums.PaymentStatus;
+import com.friendship.enums.ProjectStatus;
 import com.friendship.enums.RoleCode;
 import com.friendship.enums.UserStatus;
 import com.friendship.repository.AuditLogRepository;
 import com.friendship.repository.ClientContactRepository;
 import com.friendship.repository.ContractRepository;
+import com.friendship.repository.InvoiceRepository;
+import com.friendship.repository.NotificationRepository;
 import com.friendship.repository.OrganizationRepository;
+import com.friendship.repository.PaymentRepository;
+import com.friendship.repository.ProjectRepository;
 import com.friendship.repository.QuotationRepository;
 import com.friendship.repository.QuotationVersionRepository;
 import com.friendship.repository.RefreshTokenRepository;
 import com.friendship.repository.RoleRepository;
 import com.friendship.repository.UserRepository;
 import com.friendship.security.AuthRateLimitFilter;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -78,6 +92,18 @@ class Phase4SalesAndClientsTest {
     private OrganizationRepository organizationRepository;
 
     @Autowired
+    private ProjectRepository projectRepository;
+
+    @Autowired
+    private InvoiceRepository invoiceRepository;
+
+    @Autowired
+    private PaymentRepository paymentRepository;
+
+    @Autowired
+    private NotificationRepository notificationRepository;
+
+    @Autowired
     private PasswordEncoder passwordEncoder;
 
     @Autowired
@@ -86,6 +112,10 @@ class Phase4SalesAndClientsTest {
     @BeforeEach
     void setUp() {
         authRateLimitFilter.clearAllBuckets();
+        notificationRepository.deleteAll();
+        paymentRepository.deleteAll();
+        invoiceRepository.deleteAll();
+        projectRepository.deleteAll();
         quotationVersionRepository.deleteAll();
         quotationRepository.deleteAll();
         contractRepository.deleteAll();
@@ -209,6 +239,28 @@ class Phase4SalesAndClientsTest {
                 .andExpect(jsonPath("$.item.version").value(2))
                 .andExpect(jsonPath("$.item.grandTotal").value(21240.00));
 
+        // Reject validUntil earlier than issueDate
+        Map<String, Object> invalidDatesBody = Map.of(
+                "title", "Invalid Validity Quote",
+                "clientName", "Sahyadri FinTech Solutions",
+                "currency", "INR",
+                "issueDate", LocalDate.of(2026, 12, 20).toString(),
+                "validUntil", LocalDate.of(2026, 12, 10).toString(),
+                "items", List.of(Map.of(
+                        "itemName", "Architecture Blueprint",
+                        "quantity", 1,
+                        "rateRef", "RATE_ARCH_DAY",
+                        "taxCode", "GST_18",
+                        "discountCode", "NONE"
+                ))
+        );
+        mockMvc.perform(post("/api/sales/quotations")
+                        .header("Authorization", "Bearer " + salesToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(invalidDatesBody)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("INVALID_QUOTATION_DATES"));
+
         // Submit -> Approve -> Send
         mockMvc.perform(post("/api/sales/quotations/" + quotationId + "/submit-approval")
                         .header("Authorization", "Bearer " + salesToken)
@@ -216,7 +268,28 @@ class Phase4SalesAndClientsTest {
                         .content("{\"comment\":\"Ready for review\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.item.status").value("PENDING_APPROVAL"))
-                .andExpect(jsonPath("$.item.version").value(3));
+                .andExpect(jsonPath("$.item.version").value(3))
+                .andExpect(jsonPath("$.capabilities.canReject").value(true));
+
+        // Reject a separate PENDING_APPROVAL quotation and verify REJECTED transition
+        MvcResult rejectDraftRes = mockMvc.perform(post("/api/sales/quotations")
+                        .header("Authorization", "Bearer " + salesToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(updateBody)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        Long rejectQtId = objectMapper.readTree(rejectDraftRes.getResponse().getContentAsString())
+                .get("item").get("id").asLong();
+        mockMvc.perform(post("/api/sales/quotations/" + rejectQtId + "/submit-approval")
+                        .header("Authorization", "Bearer " + salesToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/sales/quotations/" + rejectQtId + "/reject")
+                        .header("Authorization", "Bearer " + salesToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"comment\":\"Margin too low\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.item.status").value("REJECTED"))
+                .andExpect(jsonPath("$.capabilities.canReject").value(false));
 
         mockMvc.perform(post("/api/sales/quotations/" + quotationId + "/approve")
                         .header("Authorization", "Bearer " + salesToken)
@@ -369,5 +442,96 @@ class Phase4SalesAndClientsTest {
                 .andExpect(jsonPath("$.paymentStatus").value("PARTIALLY_PAID"))
                 .andExpect(jsonPath("$.contactsCount").value(2))
                 .andExpect(jsonPath("$.primaryContactName").value("Meera Finance"));
+    }
+
+    @Test
+    void clientBalancesIncludeProjectBudgetsAdvancePaymentsAndInvoices() throws Exception {
+        createUser("sales2@friendship.local", "Rohan Deshmukh", RoleCode.SALES_MANAGER);
+        String salesToken = signIn("sales2@friendship.local");
+
+        Organization partialOrg = new Organization();
+        partialOrg.setName("Portal Client Org");
+        partialOrg.setIndustry("Client Services");
+        partialOrg.setStatus(OrganizationStatus.ACTIVE);
+        partialOrg = organizationRepository.save(partialOrg);
+
+        Project activeProject = new Project();
+        activeProject.setCode("PRJ-BAL-001");
+        activeProject.setName("Portal Demo Website");
+        activeProject.setOrganization(partialOrg);
+        activeProject.setStatus(ProjectStatus.ACTIVE);
+        activeProject.setCurrency("INR");
+        activeProject.setBudgetAmount(new BigDecimal("50000.00"));
+        activeProject = projectRepository.save(activeProject);
+
+        Payment advance = new Payment();
+        advance.setOrganization(partialOrg);
+        advance.setProject(activeProject);
+        advance.setReceiptNumber("RCPT-ADV-001");
+        advance.setReferenceNumber("TXN-ADV-001");
+        advance.setPaidAt(Instant.now());
+        advance.setAmount(new BigDecimal("25000.00"));
+        advance.setCurrency("INR");
+        advance.setMethodLabel("UPI");
+        advance.setStatus("SETTLED");
+        paymentRepository.save(advance);
+
+        Organization unpaidOrg = new Organization();
+        unpaidOrg.setName("Unpaid Budget Org");
+        unpaidOrg.setIndustry("Client Services");
+        unpaidOrg.setStatus(OrganizationStatus.ACTIVE);
+        unpaidOrg = organizationRepository.save(unpaidOrg);
+
+        Project unpaidProject = new Project();
+        unpaidProject.setCode("PRJ-BAL-002");
+        unpaidProject.setName("ERP Rollout");
+        unpaidProject.setOrganization(unpaidOrg);
+        unpaidProject.setStatus(ProjectStatus.PLANNING);
+        unpaidProject.setCurrency("INR");
+        unpaidProject.setBudgetAmount(new BigDecimal("40000.00"));
+        projectRepository.save(unpaidProject);
+
+        // Directory list reflects project budgets & advance payments even without Contract records
+        mockMvc.perform(get("/api/clients")
+                        .param("search", "Portal Client Org")
+                        .header("Authorization", "Bearer " + salesToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].activeContractsCount").value(0))
+                .andExpect(jsonPath("$.items[0].billedTotal").value(25000.00))
+                .andExpect(jsonPath("$.items[0].outstandingBalance").value(25000.00))
+                .andExpect(jsonPath("$.items[0].paymentStatus").value("PARTIALLY_PAID"))
+                .andExpect(jsonPath("$.items[0].relationshipSummary.activeProjectsCount").value(1));
+
+        mockMvc.perform(get("/api/clients")
+                        .param("search", "Unpaid Budget Org")
+                        .header("Authorization", "Bearer " + salesToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].billedTotal").value(0.00))
+                .andExpect(jsonPath("$.items[0].outstandingBalance").value(40000.00))
+                .andExpect(jsonPath("$.items[0].paymentStatus").value("UNPAID"));
+
+        // Adding an unpaid invoice for the remaining milestone on Portal Client Org must NOT double-count balance due
+        Invoice remainingInv = new Invoice();
+        remainingInv.setOrganization(partialOrg);
+        remainingInv.setProject(activeProject);
+        remainingInv.setInvoiceNumber("INV-BAL-001");
+        remainingInv.setTitle("Final Delivery Milestone");
+        remainingInv.setIssueDate(LocalDate.now());
+        remainingInv.setDueDate(LocalDate.now().plusDays(15));
+        remainingInv.setCurrency("INR");
+        remainingInv.setSubtotal(new BigDecimal("25000.00"));
+        remainingInv.setGrandTotal(new BigDecimal("25000.00"));
+        remainingInv.setPaidAmount(BigDecimal.ZERO);
+        remainingInv.setBalanceDue(new BigDecimal("25000.00"));
+        remainingInv.setPaymentStatus(PaymentStatus.UNPAID);
+        invoiceRepository.save(remainingInv);
+
+        mockMvc.perform(get("/api/clients/" + partialOrg.getId() + "/relationship-summary")
+                        .header("Authorization", "Bearer " + salesToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.billedTotal").value(50000.00))
+                .andExpect(jsonPath("$.outstandingBalance").value(25000.00))
+                .andExpect(jsonPath("$.paymentStatus").value("PARTIALLY_PAID"))
+                .andExpect(jsonPath("$.activeProjectsCount").value(1));
     }
 }

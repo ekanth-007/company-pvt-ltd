@@ -793,5 +793,46 @@ describe('Phase 8 Client Portal — Delivery, Documents, Notifications & Profile
         await screen.findByText('Phone number format is invalid for your region.')
       ).toBeInTheDocument();
     });
+
+    it('renders project budget, advance paid, and remaining balance on ClientProjectDetailPage', async () => {
+      clearAllClientEnvs();
+      vi.stubEnv('VITE_CLIENT_PROJECTS_ENDPOINT', '/api/client/projects');
+
+      vi.spyOn(http, 'get').mockImplementation(async (url) => {
+        if (url === '/api/client/projects/prj-c-1') {
+          return {
+            data: {
+              item: {
+                id: 'prj-c-1',
+                code: 'PRJ-2026-C1',
+                name: 'Portal Demo Website',
+                organizationId: '3',
+                organizationName: 'client',
+                status: 'ACTIVE',
+                progressPercent: 100,
+                budgetAmount: 50000,
+                currency: 'INR',
+                advancePaidAmount: 25000,
+                paidAmount: 25000,
+                remainingAmount: 25000,
+                visibilityScope: 'CLIENT_VISIBLE',
+              },
+              milestones: [],
+              deliverables: [],
+            },
+          };
+        }
+        return { data: { items: [] } };
+      });
+
+      renderClientRoutes(['/client/projects/prj-c-1']);
+
+      expect(await screen.findByRole('heading', { name: 'Portal Demo Website' })).toBeInTheDocument();
+      expect(screen.getByText('Project Budget')).toBeInTheDocument();
+      expect(screen.getByText('Advance / Paid')).toBeInTheDocument();
+      expect(screen.getByText('Remaining Balance')).toBeInTheDocument();
+      expect(screen.getByText('₹50,000.00')).toBeInTheDocument();
+      expect(screen.getAllByText('₹25,000.00').length).toBeGreaterThanOrEqual(2);
+    });
   });
 });

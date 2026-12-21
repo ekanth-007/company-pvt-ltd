@@ -12,6 +12,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import lombok.Getter;
@@ -61,6 +62,33 @@ public class Project extends BaseAuditEntity {
 
     @Column(name = "internal_notes", columnDefinition = "TEXT")
     private String internalNotes;
+
+    @Column(name = "budget_amount", precision = 14, scale = 2)
+    private BigDecimal budgetAmount;
+
+    @Column(nullable = false, length = 10)
+    private String currency = "INR";
+
+    @Column(name = "requirements_text", columnDefinition = "TEXT")
+    private String requirementsText;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "project_request_id")
+    private ProjectRequest projectRequest;
+
+    @Column(name = "completed_at")
+    private Instant completedAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "verified_by_id")
+    private User verifiedBy;
+
+    @Column(name = "client_confirmed_at")
+    private Instant clientConfirmedAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "client_confirmed_by_id")
+    private User clientConfirmedBy;
 
     @Column(name = "deleted_at")
     private Instant deletedAt;

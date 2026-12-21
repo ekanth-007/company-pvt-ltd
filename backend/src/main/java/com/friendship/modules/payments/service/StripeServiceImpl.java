@@ -36,7 +36,13 @@ public class StripeServiceImpl implements StripeService {
             String cancelUrl,
             Map<String, String> metadata
     ) {
-        RequestOptions options = requireRequestOptions();
+        String contextKey = PaymentGatewayContext.getIdempotencyKey();
+        String stripeIdempotencyKey = (contextKey != null && !contextKey.isBlank())
+                ? "chk_" + contextKey.trim()
+                : (clientReferenceId != null && !clientReferenceId.isBlank()
+                        ? "chk_ref_" + clientReferenceId.trim()
+                        : null);
+        RequestOptions options = requireRequestOptions(stripeIdempotencyKey);
         try {
             SessionCreateParams.LineItem.PriceData.ProductData productData =
                     SessionCreateParams.LineItem.PriceData.ProductData.builder()
@@ -117,7 +123,11 @@ public class StripeServiceImpl implements StripeService {
 
     @Override
     public StripeRefundResult createRefund(String paymentIntentId, long amountMinor, String reason) {
-        RequestOptions options = requireRequestOptions();
+        String contextKey = PaymentGatewayContext.getIdempotencyKey();
+        String stripeIdempotencyKey = (contextKey != null && !contextKey.isBlank())
+                ? "ref_" + contextKey.trim()
+                : "ref_" + paymentIntentId + "_" + amountMinor;
+        RequestOptions options = requireRequestOptions(stripeIdempotencyKey);
         try {
             RefundCreateParams.Builder builder = RefundCreateParams.builder()
                     .setPaymentIntent(paymentIntentId)
@@ -136,20 +146,25 @@ public class StripeServiceImpl implements StripeService {
             log.error("Stripe createRefund failed for pi={}: {}", paymentIntentId, ex.getMessage());
             throw new BusinessRuleException(
                     "STRIPE_REFUND_FAILED",
-                    "Unable to process Stripe refund: " + ex.getMessage()
+                    "Unable to process Stripe refund at the gateway. Please verify transaction status and retry."
             );
         }
     }
 
-    private RequestOptions requireRequestOptions() {
+    private RequestOptions requireRequestOptions(String idempotencyKey) {
         if (!properties.isConfigured()) {
             throw new BusinessRuleException(
                     "STRIPE_NOT_CONFIGURED",
                     "Stripe payment gateway credentials are not configured on the server."
             );
         }
-        return RequestOptions.builder()
+        RequestOptions.RequestOptionsBuilder builder = RequestOptions.builder()
                 .setApiKey(properties.getSecretKey().trim())
-                .build();
+                .setConnectTimeout(10_000)
+                .setReadTimeout(15_000);
+        if (idempotencyKey != null && !idempotencyKey.isBlank()) {
+            builder.setIdempotencyKey(idempotencyKey.length() > 250 ? idempotencyKey.substring(0, 250) : idempotencyKey);
+        }
+        return builder.build();
     }
 }

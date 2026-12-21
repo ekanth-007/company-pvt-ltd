@@ -460,11 +460,16 @@ describe('Phase 10 QA — Security Boundary & Bundle Hygiene Checks', () => {
         expect(content, `Secret pattern ${pattern} matched in ${filePath}`).not.toMatch(pattern);
       }
 
-      // Role/auth authority must never be persisted to or read from localStorage/sessionStorage
+      // Role/auth authority must never be persisted to or read from localStorage/sessionStorage,
+      // and tokens must never be stored in cross-tab localStorage.
       expect(
         content,
-        `Unexpected localStorage/sessionStorage role usage in ${filePath}`
-      ).not.toMatch(/(localStorage|sessionStorage)\.(getItem|setItem)\([^)]*(role|token|jwt)/i);
+        `Unexpected localStorage role/token usage in ${filePath}`
+      ).not.toMatch(/localStorage\.(getItem|setItem)\([^)]*(role|token|jwt|user|permission)/i);
+      expect(
+        content,
+        `Unexpected sessionStorage role/user authority usage in ${filePath}`
+      ).not.toMatch(/sessionStorage\.(getItem|setItem)\([^)]*(role|user|permission)/i);
     }
   });
 });

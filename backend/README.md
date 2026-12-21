@@ -53,6 +53,8 @@ VITE_ENABLE_DEV_MOCKS=false
 ```
 
 ### 7. Production Build
+Provision `JWT_SECRET` as a high-entropy deployment secret before starting with the `prod` profile. The application fails to start if it is missing; do not use the local-development value from `.env.example` in production.
+
 ```powershell
 mvn clean package
 java -jar target/friendship-backend-0.1.0-SNAPSHOT.jar --spring.profiles.active=prod

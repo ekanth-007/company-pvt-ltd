@@ -23,6 +23,15 @@ public interface AuthService {
 
     MessageResponse signOut(String rawRefreshToken, HttpServletResponse httpResponse, String ipAddress);
 
+    default MessageResponse signOut(
+            String rawRefreshToken,
+            HttpServletRequest httpRequest,
+            HttpServletResponse httpResponse,
+            String ipAddress
+    ) {
+        return signOut(rawRefreshToken, httpResponse, ipAddress);
+    }
+
     AuthUserDto getCurrentUser();
 
     MessageResponse forgotPassword(ForgotPasswordRequest request, String ipAddress);

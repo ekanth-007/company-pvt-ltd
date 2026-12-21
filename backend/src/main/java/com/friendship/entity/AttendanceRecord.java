@@ -45,4 +45,16 @@ public class AttendanceRecord extends BaseAuditEntity {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 30)
     private AttendanceStatus status = AttendanceStatus.PRESENT;
+
+    @Column(name = "late_permission_id")
+    private Long latePermissionId;
+
+    @Column(name = "working_minutes")
+    private Long workingMinutes;
+
+    @Column(name = "check_in_ip", length = 64)
+    private String checkInIp;
+
+    @Column(name = "attendance_notes", length = 500)
+    private String attendanceNotes;
 }

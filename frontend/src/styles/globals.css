@@ -31,23 +31,157 @@
   }
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+@keyframes bpFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes bpFadeOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes bpDialogIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 10px)) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes bpDialogOut {
+  from {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 8px)) scale(0.985);
+  }
+}
+
+@keyframes bpDrawerInLeft {
+  from {
+    opacity: 0.4;
+    transform: translateX(-100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes bpDrawerOutLeft {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0.4;
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes bpDrawerInRight {
+  from {
+    opacity: 0.4;
+    transform: translateX(100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes bpDrawerOutRight {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0.4;
+    transform: translateX(100%);
+  }
+}
+
+@keyframes bpPopoverIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes bpPopoverOut {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+@keyframes bpToastIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes bpPageEnter {
+  from {
+    opacity: 0.4;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 @layer components {
   .type-display {
-    font-family: var(--bp-font-display, 'Chakra Petch', 'IBM Plex Sans', sans-serif);
+    font-family: var(--bp-font-display, 'Inter', ui-sans-serif, sans-serif);
     overflow-wrap: break-word;
     min-width: 0;
     @apply text-3xl font-semibold tracking-tight text-navy-950 sm:text-4xl lg:text-5xl;
   }
 
   .type-page-title {
-    font-family: var(--bp-font-display, 'Chakra Petch', 'IBM Plex Sans', sans-serif);
+    font-family: var(--bp-font-display, 'Inter', ui-sans-serif, sans-serif);
     overflow-wrap: break-word;
     min-width: 0;
     @apply text-2xl font-semibold tracking-tight text-navy-950 sm:text-3xl;
   }
 
   .type-section-heading {
-    font-family: var(--bp-font-display, 'Chakra Petch', 'IBM Plex Sans', sans-serif);
+    font-family: var(--bp-font-display, 'Inter', ui-sans-serif, sans-serif);
     overflow-wrap: break-word;
     min-width: 0;
     @apply text-lg font-semibold tracking-tight text-navy-950 sm:text-xl;
@@ -63,6 +197,78 @@
 
   .skip-link {
     @apply sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-navy-950 focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-white focus:shadow-elevated;
+  }
+
+  .bp-anim-fade[data-state='open'] {
+    animation: bpFadeIn 200ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+  .bp-anim-fade[data-state='closed'] {
+    animation: bpFadeOut 160ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  .bp-anim-dialog[data-state='open'] {
+    animation: bpDialogIn 240ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+  .bp-anim-dialog[data-state='closed'] {
+    animation: bpDialogOut 170ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  .bp-anim-drawer-left[data-state='open'] {
+    animation: bpDrawerInLeft 280ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+  .bp-anim-drawer-left[data-state='closed'] {
+    animation: bpDrawerOutLeft 200ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  .bp-anim-drawer-right[data-state='open'] {
+    animation: bpDrawerInRight 280ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+  .bp-anim-drawer-right[data-state='closed'] {
+    animation: bpDrawerOutRight 200ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  .bp-anim-popover[data-state='open'] {
+    animation: bpPopoverIn 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+  .bp-anim-popover[data-state='closed'] {
+    animation: bpPopoverOut 140ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  .bp-anim-toast {
+    animation: bpToastIn 240ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  .bp-page-transition {
+    animation: bpPageEnter 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .bp-tab-panel[data-state='active'] {
+    animation: bpFadeIn 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .bp-accordion-panel {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      grid-template-rows 280ms cubic-bezier(0.16, 1, 0.3, 1),
+      opacity 220ms cubic-bezier(0.16, 1, 0.3, 1),
+      visibility 0s linear 280ms;
+  }
+
+  .bp-accordion-panel[data-open='true'] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    visibility: visible;
+    transition:
+      grid-template-rows 280ms cubic-bezier(0.16, 1, 0.3, 1),
+      opacity 220ms cubic-bezier(0.16, 1, 0.3, 1),
+      visibility 0s linear 0s;
+  }
+
+  .bp-accordion-inner {
+    overflow: hidden;
   }
 }
 

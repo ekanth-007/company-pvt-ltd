@@ -1,7 +1,9 @@
 import * as React from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { useQuery } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { Loader2 } from 'lucide-react';
+import { http } from '@/services/api/http';
 import { Alert } from '@/components/feedback/Alert';
 import { useToast } from '@/components/feedback/ToastProvider';
 import { FormField } from '@/components/forms/FormField';
@@ -41,12 +43,63 @@ const TASK_FORM_FIELDS = new Set([
   'description',
   'status',
   'priority',
+  'assigneeId',
   'assigneeName',
   'projectId',
+  'milestoneId',
   'projectName',
   'dueDate',
   'blockedReason',
 ]);
+
+function useTaskDialogOptions(enabled, selectedProjectId) {
+  const staffQuery = useQuery({
+    queryKey: ['tasks', 'dialog-staff-options'],
+    queryFn: async () => {
+      try {
+        const { data } = await http.get('/team/assignees');
+        return Array.isArray(data) ? data : [];
+      } catch {
+        return [];
+      }
+    },
+    enabled: Boolean(enabled),
+  });
+
+  const projectsQuery = useQuery({
+    queryKey: ['tasks', 'dialog-project-options'],
+    queryFn: async () => {
+      try {
+        const { data } = await http.get('/projects', { params: { page: 1, pageSize: 100 } });
+        return Array.isArray(data?.items) ? data.items : [];
+      } catch {
+        return [];
+      }
+    },
+    enabled: Boolean(enabled),
+  });
+
+  const milestonesQuery = useQuery({
+    queryKey: ['tasks', 'dialog-milestone-options', selectedProjectId],
+    queryFn: async () => {
+      try {
+        const { data } = await http.get(`/projects/${encodeURIComponent(selectedProjectId)}/milestones`, {
+          params: { page: 1, pageSize: 50 },
+        });
+        return Array.isArray(data?.items) ? data.items : [];
+      } catch {
+        return [];
+      }
+    },
+    enabled: Boolean(enabled && selectedProjectId),
+  });
+
+  return {
+    staffOptions: staffQuery.data || [],
+    projectOptions: projectsQuery.data || [],
+    milestoneOptions: milestonesQuery.data || [],
+  };
+}
 
 function mapTaskToFormValues(task) {
   if (!task) return taskCreateDefaultValues;
@@ -55,8 +108,10 @@ function mapTaskToFormValues(task) {
     description: task.description || '',
     status: TASK_STATUSES.includes(task.status) ? task.status : 'TODO',
     priority: TASK_PRIORITIES.includes(task.priority) ? task.priority : 'MEDIUM',
+    assigneeId: task.assigneeId ? String(task.assigneeId) : '',
     assigneeName: task.assigneeName || '',
-    projectId: task.projectId || '',
+    projectId: task.projectId ? String(task.projectId) : '',
+    milestoneId: task.milestoneId ? String(task.milestoneId) : '',
     projectName: task.projectName || '',
     dueDate: task.dueDate ? String(task.dueDate).slice(0, 10) : '',
     blockedReason: task.blockedReason || '',
@@ -65,15 +120,19 @@ function mapTaskToFormValues(task) {
 
 function AssignTaskDialogContent({ open, onOpenChange, task, canAssign }) {
   const { toast } = useToast();
+  const { staffOptions } = useTaskDialogOptions(open);
   const {
     register,
     handleSubmit,
     reset,
+    setValue,
+    watch,
     setError,
     formState: { errors },
   } = useForm({
     resolver: zodResolver(taskAssignSchema),
     defaultValues: {
+      assigneeId: task?.assigneeId ? String(task.assigneeId) : '',
       assigneeName: task?.assigneeName || '',
       note: '',
     },
@@ -82,11 +141,14 @@ function AssignTaskDialogContent({ open, onOpenChange, task, canAssign }) {
   React.useEffect(() => {
     if (open) {
       reset({
+        assigneeId: task?.assigneeId ? String(task.assigneeId) : '',
         assigneeName: task?.assigneeName || '',
         note: '',
       });
     }
   }, [open, task, reset]);
+
+  const watchedAssigneeId = watch('assigneeId');
 
   const assignMutation = useAssignTaskMutation({
     onSuccess: (result) => {
@@ -116,6 +178,7 @@ function AssignTaskDialogContent({ open, onOpenChange, task, canAssign }) {
     if (!canAssign || !task?.id) return;
     assignMutation.mutate({
       id: task.id,
+      assigneeId: values.assigneeId ? Number(values.assigneeId) : undefined,
       assigneeName: values.assigneeName,
       note: values.note,
     });
@@ -138,6 +201,35 @@ function AssignTaskDialogContent({ open, onOpenChange, task, canAssign }) {
       ) : null}
 
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+        {staffOptions.length > 0 ? (
+          <div className="space-y-1.5">
+            <label htmlFor="assign-task-member-select" className="text-sm font-medium text-navy-950">
+              Select team member
+            </label>
+            <select
+              id="assign-task-member-select"
+              aria-label="Select team member"
+              className={selectClassName}
+              value={watchedAssigneeId || ''}
+              onChange={(e) => {
+                const pickedId = e.target.value;
+                setValue('assigneeId', pickedId);
+                const member = staffOptions.find((u) => String(u.id) === pickedId);
+                if (member) {
+                  setValue('assigneeName', member.name || member.fullName || '');
+                }
+              }}
+            >
+              <option value="">Choose team member...</option>
+              {staffOptions.map((u) => (
+                <option key={u.id} value={String(u.id)}>
+                  {u.name || u.fullName} ({u.role})
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : null}
+
         <FormField
           id="assign-task-assignee"
           label="Assignee name"
@@ -194,11 +286,17 @@ export function TaskFormDialog({
       ? Boolean(capabilities.canEdit)
       : Boolean(capabilities.canCreate);
 
+  const [dialogProjectId, setDialogProjectId] = React.useState(task?.projectId ? String(task.projectId) : '');
+  const { staffOptions, projectOptions, milestoneOptions } = useTaskDialogOptions(
+    open && !isAssignMode,
+    dialogProjectId
+  );
   const {
     register,
     handleSubmit,
     reset,
     watch,
+    setValue,
     setError,
     formState: { errors },
   } = useForm({
@@ -207,6 +305,13 @@ export function TaskFormDialog({
   });
 
   const watchedStatus = watch('status');
+  const watchedAssigneeId = watch('assigneeId');
+  const watchedProjectId = watch('projectId');
+  const watchedMilestoneId = watch('milestoneId');
+
+  React.useEffect(() => {
+    setDialogProjectId(watchedProjectId || '');
+  }, [watchedProjectId]);
 
   const createMutation = useCreateTaskMutation({
     onSuccess: (result) => {
@@ -267,10 +372,15 @@ export function TaskFormDialog({
 
   const onSubmit = (values) => {
     if (!canSubmit) return;
+    const payload = {
+      ...values,
+      assigneeId: values.assigneeId ? Number(values.assigneeId) : undefined,
+      milestoneId: values.milestoneId ? Number(values.milestoneId) : undefined,
+    };
     if (isEditMode && task?.id) {
-      updateMutation.mutate({ id: task.id, ...values });
+      updateMutation.mutate({ id: task.id, ...payload });
     } else {
-      createMutation.mutate(values);
+      createMutation.mutate(payload);
     }
   };
 
@@ -365,24 +475,84 @@ export function TaskFormDialog({
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <FormField
-                id="task-form-assignee"
-                label="Assignee"
-                error={errors.assigneeName?.message}
-              >
-                <Input placeholder="e.g., Ananya Kulkarni" {...register('assigneeName')} />
-              </FormField>
+              <div className="space-y-2">
+                {staffOptions.length > 0 ? (
+                  <div>
+                    <label htmlFor="task-form-member-select" className="mb-1 block text-xs font-medium text-ink-muted">
+                      Select team member
+                    </label>
+                    <select
+                      id="task-form-member-select"
+                      aria-label="Select team member"
+                      className={selectClassName}
+                      value={watchedAssigneeId || ''}
+                      onChange={(e) => {
+                        const pickedId = e.target.value;
+                        setValue('assigneeId', pickedId);
+                        const member = staffOptions.find((u) => String(u.id) === pickedId);
+                        if (member) {
+                          setValue('assigneeName', member.name || member.fullName || '');
+                        }
+                      }}
+                    >
+                      <option value="">Choose team member...</option>
+                      {staffOptions.map((u) => (
+                        <option key={u.id} value={String(u.id)}>
+                          {u.name || u.fullName} ({u.role})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : null}
+                <FormField
+                  id="task-form-assignee"
+                  label="Assignee"
+                  error={errors.assigneeName?.message}
+                >
+                  <Input placeholder="e.g., Ananya Kulkarni" {...register('assigneeName')} />
+                </FormField>
+              </div>
 
-              <FormField
-                id="task-form-project"
-                label="Project name"
-                error={errors.projectName?.message}
-              >
-                <Input
-                  placeholder="e.g., Sahyadri Client Portal Modernization"
-                  {...register('projectName')}
-                />
-              </FormField>
+              <div className="space-y-2">
+                {projectOptions.length > 0 ? (
+                  <div>
+                    <label htmlFor="task-form-project-select" className="mb-1 block text-xs font-medium text-ink-muted">
+                      Select active project
+                    </label>
+                    <select
+                      id="task-form-project-select"
+                      aria-label="Select active project"
+                      className={selectClassName}
+                      value={watchedProjectId || ''}
+                      onChange={(e) => {
+                        const pickedId = e.target.value;
+                        setValue('projectId', pickedId);
+                        const proj = projectOptions.find((p) => String(p.id) === pickedId);
+                        if (proj) {
+                          setValue('projectName', proj.name || '');
+                        }
+                      }}
+                    >
+                      <option value="">Choose project...</option>
+                      {projectOptions.map((p) => (
+                        <option key={p.id} value={String(p.id)}>
+                          {p.code ? `${p.code} — ${p.name}` : p.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : null}
+                <FormField
+                  id="task-form-project"
+                  label="Project name"
+                  error={errors.projectName?.message}
+                >
+                  <Input
+                    placeholder="e.g., Sahyadri Client Portal Modernization"
+                    {...register('projectName')}
+                  />
+                </FormField>
+              </div>
             </div>
 
             <FormField
@@ -393,6 +563,28 @@ export function TaskFormDialog({
             >
               <Input placeholder="e.g., prj-401" {...register('projectId')} />
             </FormField>
+
+            {milestoneOptions.length > 0 ? (
+              <div>
+                <label htmlFor="task-form-milestone-select" className="mb-1 block text-xs font-medium text-ink-muted">
+                  Select milestone (optional)
+                </label>
+                <select
+                  id="task-form-milestone-select"
+                  aria-label="Select milestone"
+                  className={selectClassName}
+                  value={watchedMilestoneId || ''}
+                  onChange={(e) => setValue('milestoneId', e.target.value)}
+                >
+                  <option value="">None (project-level task)</option>
+                  {milestoneOptions.map((m) => (
+                    <option key={m.id} value={String(m.id)}>
+                      {m.title} ({m.status})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
 
             {watchedStatus === 'BLOCKED' ? (
               <FormField

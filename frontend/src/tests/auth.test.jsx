@@ -18,6 +18,11 @@ import {
 } from '@/features/auth/services/authService';
 import { PORTALS, ROLES } from '@/lib/constants/roles';
 import { configureHttpHandlers, http } from '@/services/api/http';
+import {
+  clearTabSessionTokens,
+  getTabAccessToken,
+  getTabRefreshToken,
+} from '@/services/api/tabSession';
 
 function makeQueryClient() {
   return new QueryClient({
@@ -100,6 +105,7 @@ describe('Phase 3 Authentication Core', () => {
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
     localStorage.clear();
+    clearTabSessionTokens();
     configureHttpHandlers({});
   });
 
@@ -107,6 +113,7 @@ describe('Phase 3 Authentication Core', () => {
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
     localStorage.clear();
+    clearTabSessionTokens();
     configureHttpHandlers({});
   });
 
@@ -384,6 +391,38 @@ describe('Phase 3 Authentication Core', () => {
       expect(await screen.findByRole('heading', { name: 'Admin Protected Portal' })).toBeVisible();
       expect(screen.getByTestId('portal-user-role')).toHaveTextContent(ROLES.PROJECT_MANAGER);
     });
+
+    it('allows staff sign-in using a unique Employee ID without email validation rejection', async () => {
+      vi.stubEnv('VITE_AUTH_SIGNIN_ENDPOINT', '/auth/sign-in');
+      const user = userEvent.setup();
+      const postSpy = vi.spyOn(http, 'post').mockResolvedValueOnce({
+        data: {
+          user: {
+            id: 'sm-12',
+            employeeCode: 'EMP-12',
+            name: 'Sales Lead',
+            email: 'sales.lead@friendship.in',
+            role: ROLES.SALES_MANAGER,
+          },
+        },
+      });
+
+      renderAuthTestApp({ initialEntries: ['/auth/sign-in'] });
+
+      await user.type(screen.getByLabelText(/Work Email or Employee ID/i), 'EMP-12');
+      await user.type(screen.getByLabelText(/^Password/i), 'SalesPass123!');
+      await user.click(screen.getByRole('button', { name: /Sign In/i }));
+
+      await waitFor(() => {
+        expect(postSpy).toHaveBeenCalledWith('/auth/sign-in', {
+          email: 'EMP-12',
+          password: 'SalesPass123!',
+        });
+      });
+
+      expect(await screen.findByRole('heading', { name: 'Admin Protected Portal' })).toBeVisible();
+      expect(screen.getByTestId('portal-user-role')).toHaveTextContent(ROLES.SALES_MANAGER);
+    });
   });
 
   describe('ForgotPasswordPage and ResetPasswordPage contract transparency', () => {
@@ -411,6 +450,86 @@ describe('Phase 3 Authentication Core', () => {
       await user.click(screen.getByRole('button', { name: /Reset Password/i }));
 
       expect(await screen.findByText('Passwords do not match')).toBeInTheDocument();
+    });
+  });
+
+  describe('Tab-isolated sessionStorage token lifecycle', () => {
+    it('stores accessToken and refreshToken only in sessionStorage (never localStorage or role) and sends tab refreshToken on sign-out', async () => {
+      vi.stubEnv('VITE_AUTH_SIGNIN_ENDPOINT', '/auth/sign-in');
+      vi.stubEnv('VITE_AUTH_SIGNOUT_ENDPOINT', '/auth/sign-out');
+      const user = userEvent.setup();
+
+      const postSpy = vi
+        .spyOn(http, 'post')
+        .mockResolvedValueOnce({
+          data: {
+            accessToken: 'tab-jwt-admin',
+            refreshToken: 'tab-refresh-admin',
+            user: {
+              id: 'adm-tab',
+              name: 'Tab Admin',
+              email: 'tab.admin@friendship.in',
+              role: ROLES.ADMIN,
+            },
+          },
+        })
+        .mockResolvedValueOnce({ data: { message: 'Signed out successfully.' } });
+
+      renderAuthTestApp({ initialEntries: ['/auth/sign-in'] });
+
+      await user.type(screen.getByLabelText(/Work Email/i), 'tab.admin@friendship.in');
+      await user.type(screen.getByLabelText(/^Password/i), 'AdminPass123!');
+      await user.click(screen.getByRole('button', { name: /Sign In/i }));
+
+      expect(await screen.findByRole('heading', { name: 'Admin Protected Portal' })).toBeVisible();
+      expect(getTabAccessToken()).toBe('tab-jwt-admin');
+      expect(getTabRefreshToken()).toBe('tab-refresh-admin');
+      expect(localStorage.length).toBe(0);
+
+      const storedRaw = sessionStorage.getItem('friendship.tab.auth.session');
+      expect(storedRaw).toContain('tab-jwt-admin');
+      expect(storedRaw).not.toContain('ADMIN');
+      expect(storedRaw).not.toContain('tab.admin@friendship.in');
+
+      await user.click(screen.getByRole('button', { name: 'Sign Out Action' }));
+
+      await waitFor(() => {
+        expect(postSpy).toHaveBeenCalledWith('/auth/sign-out', {
+          refreshToken: 'tab-refresh-admin',
+        });
+      });
+      expect(getTabAccessToken()).toBe('');
+      expect(getTabRefreshToken()).toBe('');
+      expect(await screen.findByRole('heading', { name: 'Portal Sign In' })).toBeVisible();
+    });
+
+    it('does not trigger /auth/refresh or /session-expired when bootstrapping an unauthenticated empty tab', async () => {
+      vi.stubEnv('VITE_AUTH_ME_ENDPOINT', '/auth/me');
+      vi.stubEnv('VITE_AUTH_REFRESH_ENDPOINT', '/auth/refresh');
+      vi.stubEnv('VITE_API_BASE_URL', 'http://localhost:8080/api');
+
+      const originalAdapter = http.defaults.adapter;
+      let refreshCalled = false;
+      http.defaults.adapter = async (config) => {
+        if (String(config.url).includes('/auth/refresh')) {
+          refreshCalled = true;
+        }
+        throw new AxiosError('Unauthorized', 'ERR_BAD_REQUEST', config, null, {
+          status: 401,
+          statusText: 'Unauthorized',
+          headers: {},
+          config,
+          data: { code: 'UNAUTHORIZED', message: 'Authentication is required.' },
+        });
+      };
+
+      try {
+        renderAuthTestApp({ initialEntries: ['/admin'] });
+        expect(await screen.findByRole('heading', { name: 'Portal Sign In' })).toBeVisible();
+        expect(refreshCalled).toBe(false);
+      } finally {
+        http.defaults.adapter = originalAdapter;
+      }
     });
   });
 });

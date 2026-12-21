@@ -6,9 +6,8 @@ import { useBlueprintReveal } from '@/hooks/useBlueprintReveal';
 import { cn } from '@/lib/utils/cn';
 
 /**
- * Shared Hallmark Blueprint hero banner for public website pages.
- * Keeps every route heading, action, breadcrumb, and highlight intact while
- * using crisp cyanotype drafting keylines and Anime.js choreography.
+ * Shared editorial hero banner for public website pages.
+ * Keeps each route's content and actions intact with shared editorial styling.
  */
 export function PageHero({
   eyebrow,
@@ -40,7 +39,11 @@ export function PageHero({
           </div>
         ) : null}
 
-        <div className="home-blueprint__dim-rule bp-hero-rule mb-6" aria-hidden="true" />
+        {eyebrow ? (
+          <p className="mb-5 text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--bp-accent-signal)] bp-hero-stagger sm:text-sm">
+            {eyebrow}
+          </p>
+        ) : null}
 
         <div className="max-w-4xl space-y-4">
           <h1 id="page-hero-title" className="home-blueprint__display bp-hero-stagger">

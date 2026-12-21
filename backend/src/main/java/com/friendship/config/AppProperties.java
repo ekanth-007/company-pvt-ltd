@@ -59,6 +59,7 @@ public class AppProperties {
     public static class RateLimit {
         private int authRequestsPerMinute = 20;
         private int publicEnquiryPerMinute = 10;
+        private int paymentRequestsPerMinute = 30;
     }
 
     @Getter

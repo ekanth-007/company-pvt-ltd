@@ -23,6 +23,7 @@ import {
   DEFAULT_CLIENT_PAGE_SIZE,
 } from '@/features/clientPortal/services/clientPortalService';
 import {
+  formatProjectCurrency,
   formatProjectDateRange,
   getProjectStatusMeta,
   PROJECT_STATUSES,
@@ -106,6 +107,50 @@ export function ClientProjectsPage() {
             : row.currentMilestoneTitle || '—'}
         </span>
       ),
+    },
+    {
+      key: 'budget',
+      header: 'Budget & Balance',
+      render: (row) => {
+        if (row.budgetAmount == null && row.paidAmount == null) {
+          return <span className="text-xs text-ink-muted">—</span>;
+        }
+        return (
+          <div className="space-y-1 text-xs">
+            <p className="font-semibold text-navy-950">
+              {row.budgetAmount != null
+                ? formatProjectCurrency(row.budgetAmount, row.currency)
+                : '—'}
+            </p>
+            {Number(row.advancePaidAmount) > 0 ? (
+              <p className="text-emerald-700">
+                Advance Paid: {formatProjectCurrency(row.advancePaidAmount, row.currency)}
+              </p>
+            ) : (
+              <p className="text-emerald-700">
+                Paid: {formatProjectCurrency(row.paidAmount ?? 0, row.currency)}
+              </p>
+            )}
+            {row.remainingAmount != null ? (
+              <p
+                className={
+                  Number(row.remainingAmount) > 0 ? 'font-medium text-amber-700' : 'text-ink-muted'
+                }
+              >
+                Remaining Due: {formatProjectCurrency(row.remainingAmount, row.currency)}
+              </p>
+            ) : null}
+            {Number(row.remainingAmount) > 0 ? (
+              <Link
+                to={`/client/billing?tab=invoices&projectId=${row.id}`}
+                className="inline-block font-semibold text-brand-blue hover:underline"
+              >
+                Pay Remaining →
+              </Link>
+            ) : null}
+          </div>
+        );
+      },
     },
     {
       key: 'progressPercent',

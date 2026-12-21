@@ -67,7 +67,11 @@ public class SettingsAndProfileServiceImpl implements SettingsAndProfileService 
         setting.setLegalName(helper.firstNonBlank(request.legalName(), request.companyName().trim()));
         setting.setSupportEmail(request.supportEmail().trim());
         setting.setSupportPhone(helper.trimToNull(request.supportPhone()));
-        setting.setWebsiteUrl(helper.trimToNull(request.websiteUrl()));
+        String websiteUrl = helper.trimToNull(request.websiteUrl());
+        if (websiteUrl != null && !websiteUrl.matches("(?i)^https?://.+")) {
+            throw new BusinessRuleException("INVALID_WEBSITE_URL", "Website URL must start with http:// or https://.");
+        }
+        setting.setWebsiteUrl(websiteUrl);
         setting.setDefaultTimezone(request.defaultTimezone().trim());
         String currency = request.defaultCurrency().trim().toUpperCase();
         if (currency.length() != 3) {

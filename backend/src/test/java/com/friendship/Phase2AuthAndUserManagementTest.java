@@ -18,6 +18,7 @@ import com.friendship.entity.User;
 import com.friendship.enums.RoleCode;
 import com.friendship.enums.UserStatus;
 import com.friendship.repository.AuditLogRepository;
+import com.friendship.repository.EmployeeProfileRepository;
 import com.friendship.repository.PasswordResetTokenRepository;
 import com.friendship.repository.RefreshTokenRepository;
 import com.friendship.repository.RoleRepository;
@@ -73,6 +74,9 @@ class Phase2AuthAndUserManagementTest {
     private AuditLogRepository auditLogRepository;
 
     @Autowired
+    private EmployeeProfileRepository employeeProfileRepository;
+
+    @Autowired
     private PasswordEncoder passwordEncoder;
 
     @Autowired
@@ -86,6 +90,7 @@ class Phase2AuthAndUserManagementTest {
         authRateLimitFilter.clearAllBuckets();
         passwordResetTokenRepository.deleteAll();
         refreshTokenRepository.deleteAll();
+        employeeProfileRepository.deleteAll();
         auditLogRepository.deleteAll();
         userRepository.deleteAll();
     }
@@ -507,5 +512,220 @@ class Phase2AuthAndUserManagementTest {
                         .content(payload))
                 .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.code").value("RATE_LIMIT_EXCEEDED"));
+    }
+
+    @Test
+    void tabModeSupportsIndependentMultiRoleAndSameUserTabSessionsWithoutCookieCollision() throws Exception {
+        User admin = createUser("admin@friendship.local", "AdminPass#123", RoleCode.ADMIN, UserStatus.ACTIVE);
+        createUser("pm@friendship.local", "PmPass#123", RoleCode.PROJECT_MANAGER, UserStatus.ACTIVE);
+        createUser("emp@friendship.local", "EmpPass#123", RoleCode.EMPLOYEE, UserStatus.ACTIVE);
+
+        // Legacy cookie sign-in to simulate an existing shared browser cookie from another context
+        MvcResult cookieSignIn = performSignIn("admin@friendship.local", "AdminPass#123");
+        Cookie sharedAccessCookie = cookieSignIn.getResponse().getCookie("friendship_access");
+        Cookie sharedRefreshCookie = cookieSignIn.getResponse().getCookie("friendship_refresh");
+        assertThat(sharedAccessCookie).isNotNull();
+        assertThat(sharedRefreshCookie).isNotNull();
+
+        // Tab 1 (ADMIN) and Tab 4 (same ADMIN user), Tab 2 (PM), Tab 3 (EMPLOYEE) sign in with X-Auth-Mode: tab
+        MvcResult tab1SignIn = mockMvc.perform(post("/api/auth/sign-in")
+                        .header("X-Auth-Mode", "tab")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", admin.getEmail(),
+                                "password", "AdminPass#123"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").isNotEmpty())
+                .andExpect(jsonPath("$.refreshToken").isNotEmpty())
+                .andReturn();
+        assertThat(tab1SignIn.getResponse().getCookie("friendship_access")).isNull();
+        assertThat(tab1SignIn.getResponse().getCookie("friendship_refresh")).isNull();
+
+        MvcResult tab2SignIn = mockMvc.perform(post("/api/auth/sign-in")
+                        .header("X-Auth-Mode", "tab")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", "pm@friendship.local",
+                                "password", "PmPass#123"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.refreshToken").isNotEmpty())
+                .andReturn();
+
+        MvcResult tab3SignIn = mockMvc.perform(post("/api/auth/sign-in")
+                        .header("X-Auth-Mode", "tab")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", "emp@friendship.local",
+                                "password", "EmpPass#123"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.refreshToken").isNotEmpty())
+                .andReturn();
+
+        MvcResult tab4SignIn = mockMvc.perform(post("/api/auth/sign-in")
+                        .header("X-Auth-Mode", "tab")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", admin.getEmail(),
+                                "password", "AdminPass#123"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.refreshToken").isNotEmpty())
+                .andReturn();
+
+        JsonNode tab1Json = objectMapper.readTree(tab1SignIn.getResponse().getContentAsString());
+        JsonNode tab2Json = objectMapper.readTree(tab2SignIn.getResponse().getContentAsString());
+        JsonNode tab3Json = objectMapper.readTree(tab3SignIn.getResponse().getContentAsString());
+        JsonNode tab4Json = objectMapper.readTree(tab4SignIn.getResponse().getContentAsString());
+
+        String tab1Access = tab1Json.get("accessToken").asText();
+        String tab1Refresh = tab1Json.get("refreshToken").asText();
+        String tab2Access = tab2Json.get("accessToken").asText();
+        String tab2Refresh = tab2Json.get("refreshToken").asText();
+        String tab3Access = tab3Json.get("accessToken").asText();
+        String tab4Access = tab4Json.get("accessToken").asText();
+        String tab4Refresh = tab4Json.get("refreshToken").asText();
+
+        // Unauthenticated tab with X-Auth-Mode: tab must ignore shared browser cookies
+        mockMvc.perform(get("/api/auth/me")
+                        .header("X-Auth-Mode", "tab")
+                        .cookie(sharedAccessCookie))
+                .andExpect(status().isUnauthorized());
+
+        // Each tab resolves its own identity even when shared browser cookies belong to another user
+        mockMvc.perform(get("/api/auth/me")
+                        .header("X-Auth-Mode", "tab")
+                        .header("Authorization", "Bearer " + tab2Access)
+                        .cookie(sharedAccessCookie))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("pm@friendship.local"))
+                .andExpect(jsonPath("$.role").value("PROJECT_MANAGER"));
+
+        mockMvc.perform(get("/api/auth/me")
+                        .header("X-Auth-Mode", "tab")
+                        .header("Authorization", "Bearer " + tab3Access)
+                        .cookie(sharedAccessCookie))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("emp@friendship.local"))
+                .andExpect(jsonPath("$.role").value("EMPLOYEE"));
+
+        // Refreshing Tab 2 (PM) rotates only Tab 2's family and ignores shared cookies
+        MvcResult tab2RefreshRes = mockMvc.perform(post("/api/auth/refresh")
+                        .header("X-Auth-Mode", "tab")
+                        .cookie(sharedRefreshCookie)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("refreshToken", tab2Refresh))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.email").value("pm@friendship.local"))
+                .andExpect(jsonPath("$.accessToken").isNotEmpty())
+                .andExpect(jsonPath("$.refreshToken").isNotEmpty())
+                .andReturn();
+        assertThat(tab2RefreshRes.getResponse().getCookie("friendship_access")).isNull();
+        assertThat(tab2RefreshRes.getResponse().getCookie("friendship_refresh")).isNull();
+
+        // Signing out Tab 4 (same ADMIN user as Tab 1) must NOT invalidate Tab 1 or clear cookies
+        MvcResult tab4SignOutRes = mockMvc.perform(post("/api/auth/sign-out")
+                        .header("X-Auth-Mode", "tab")
+                        .header("Authorization", "Bearer " + tab4Access)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("refreshToken", tab4Refresh))))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(tab4SignOutRes.getResponse().getCookie("friendship_access")).isNull();
+        assertThat(tab4SignOutRes.getResponse().getCookie("friendship_refresh")).isNull();
+
+        // Tab 4 refresh token is revoked
+        mockMvc.perform(post("/api/auth/refresh")
+                        .header("X-Auth-Mode", "tab")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("refreshToken", tab4Refresh))))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("SESSION_EXPIRED"));
+
+        // Tab 1 (same ADMIN user) remains active and can still refresh independently
+        mockMvc.perform(get("/api/auth/me")
+                        .header("X-Auth-Mode", "tab")
+                        .header("Authorization", "Bearer " + tab1Access))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("admin@friendship.local"));
+
+        mockMvc.perform(post("/api/auth/refresh")
+                        .header("X-Auth-Mode", "tab")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("refreshToken", tab1Refresh))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.email").value("admin@friendship.local"))
+                .andExpect(jsonPath("$.refreshToken").isNotEmpty());
+    }
+
+    @Test
+    void generatesUniqueEmployeeIdForAllStaffRolesAndAllowsSignInWithEmployeeId() throws Exception {
+        createUser("super@friendship.local", "SuperPass@123", RoleCode.SUPER_ADMIN, UserStatus.ACTIVE);
+        MvcResult superLogin = performSignIn("super@friendship.local", "SuperPass@123");
+        assertThat(superLogin.getResponse().getStatus()).isEqualTo(200);
+        String superToken = objectMapper.readTree(superLogin.getResponse().getContentAsString())
+                .get("accessToken").asText();
+
+        List<RoleCode> staffRoles = List.of(
+                RoleCode.ADMIN,
+                RoleCode.SALES_MANAGER,
+                RoleCode.PROJECT_MANAGER,
+                RoleCode.DEVELOPER,
+                RoleCode.EMPLOYEE
+        );
+        Set<String> issuedCodes = new HashSet<>();
+
+        for (RoleCode role : staffRoles) {
+            String email = role.name().toLowerCase() + ".staff@friendship.local";
+            MvcResult createRes = mockMvc.perform(post("/api/admin/users")
+                            .header("Authorization", "Bearer " + superToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "name", role.name() + " Staff",
+                                    "email", email,
+                                    "role", role.name(),
+                                    "department", "Operations",
+                                    "jobTitle", role.name(),
+                                    "status", "ACTIVE",
+                                    "password", "StaffPass@123"
+                            ))))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.employeeCode").isNotEmpty())
+                    .andReturn();
+
+            String employeeCode = objectMapper.readTree(createRes.getResponse().getContentAsString())
+                    .get("employeeCode").asText();
+            assertThat(issuedCodes.add(employeeCode)).isTrue();
+
+            // Sign in using the generated unique Employee ID (case-insensitive)
+            MvcResult idSignIn = performSignIn(employeeCode.toLowerCase(), "StaffPass@123");
+            assertThat(idSignIn.getResponse().getStatus()).isEqualTo(200);
+            JsonNode signInJson = objectMapper.readTree(idSignIn.getResponse().getContentAsString());
+            assertThat(signInJson.get("user").get("email").asText()).isEqualTo(email);
+            assertThat(signInJson.get("user").get("role").asText()).isEqualTo(role.name());
+            assertThat(signInJson.get("user").get("employeeCode").asText()).isEqualTo(employeeCode);
+
+            String accessToken = signInJson.get("accessToken").asText();
+            mockMvc.perform(get("/api/auth/me")
+                            .header("Authorization", "Bearer " + accessToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.employeeCode").value(employeeCode));
+        }
+
+        // CLIENT accounts must not receive an Employee ID
+        mockMvc.perform(post("/api/admin/users")
+                        .header("Authorization", "Bearer " + superToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "name", "Client External",
+                                "email", "client.ext@friendship.local",
+                                "role", "CLIENT",
+                                "status", "ACTIVE",
+                                "password", "ClientPass@123"
+                        ))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.employeeCode").doesNotExist());
     }
 }

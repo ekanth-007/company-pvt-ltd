@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 test.describe('Public website and Phase 3 authentication flow', () => {
-  test('renders public home and navigates to portal sign-in page', async ({ page }) => {
+  test('renders public home and navigates to enquiry and portal sign-in pages', async ({ page }) => {
     await page.goto('/');
     await expect(
       page.getByRole('heading', {
@@ -10,7 +10,10 @@ test.describe('Public website and Phase 3 authentication flow', () => {
       })
     ).toBeVisible();
 
-    await page.getByRole('link', { name: 'Portal Sign In' }).first().click();
+    await page.getByRole('link', { name: 'Start an Enquiry' }).first().click();
+    await expect(page).toHaveURL(/\/contact$/);
+
+    await page.goto('/auth/sign-in');
     await expect(page).toHaveURL(/\/auth\/sign-in$/);
     await expect(page.getByRole('heading', { name: 'Portal Sign In' })).toBeVisible();
   });
@@ -24,6 +27,6 @@ test.describe('Public website and Phase 3 authentication flow', () => {
     await expect(page).toHaveURL(/\/auth\/sign-in$/);
 
     await page.goto('/client');
-    await expect(page).toHaveURL(/\/auth\/sign-in$/);
+    await expect(page).toHaveURL(/\/client\/register$/);
   });
 });

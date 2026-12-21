@@ -47,6 +47,7 @@ import {
   useApproveQuotationMutation,
   useQuotationDetail,
   useQuotationVersionHistory,
+  useRejectQuotationMutation,
   useSendQuotationMutation,
   useSubmitQuotationForApprovalMutation,
 } from '@/features/sales/hooks/useSalesQueries';
@@ -64,6 +65,7 @@ export function QuotationDetailPage() {
   const [activeTab, setActiveTab] = React.useState('overview');
   const [previewModalOpen, setPreviewModalOpen] = React.useState(false);
   const [approveDialogOpen, setApproveDialogOpen] = React.useState(false);
+  const [rejectDialogOpen, setRejectDialogOpen] = React.useState(false);
   const [sendDialogOpen, setSendDialogOpen] = React.useState(false);
 
   const detailQuery = useQuotationDetail(id);
@@ -86,6 +88,11 @@ export function QuotationDetailPage() {
   );
 
   const approvalForm = useForm({
+    resolver: zodResolver(quotationApprovalSchema),
+    defaultValues: { comment: '' },
+  });
+
+  const rejectForm = useForm({
     resolver: zodResolver(quotationApprovalSchema),
     defaultValues: { comment: '' },
   });
@@ -137,6 +144,26 @@ export function QuotationDetailPage() {
     },
   });
 
+  const rejectMutation = useRejectQuotationMutation({
+    onSuccess: () => {
+      toast({
+        title: 'Quotation rejected',
+        description: 'Quotation status updated to Rejected by server.',
+        variant: 'warning',
+      });
+      rejectForm.reset({ comment: '' });
+      setRejectDialogOpen(false);
+    },
+    onError: (err) => {
+      if (err?.fieldErrors?.comment) {
+        rejectForm.setError('comment', {
+          type: 'server',
+          message: String(err.fieldErrors.comment),
+        });
+      }
+    },
+  });
+
   const sendMutation = useSendQuotationMutation({
     onSuccess: () => {
       toast({
@@ -174,6 +201,14 @@ export function QuotationDetailPage() {
   const handleApproveSubmit = (values) => {
     if (!capabilities.canApprove || !quotation?.id) return;
     approveMutation.mutate({
+      id: quotation.id,
+      comment: values.comment,
+    });
+  };
+
+  const handleRejectSubmit = (values) => {
+    if (!quotation?.id) return;
+    rejectMutation.mutate({
       id: quotation.id,
       comment: values.comment,
     });
@@ -596,6 +631,18 @@ export function QuotationDetailPage() {
                     <span>Send / Share Quotation</span>
                   </Button>
 
+                  {['PENDING_APPROVAL', 'SENT'].includes(String(quotation.status || '').toUpperCase()) &&
+                  (capabilities.canApprove || capabilities.canSend || capabilities.canReject) ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="w-full justify-start text-red-700 hover:text-red-800"
+                      onClick={() => setRejectDialogOpen(true)}
+                    >
+                      <span>Reject Quotation</span>
+                    </Button>
+                  ) : null}
+
                   {!capabilities.canSubmitForApproval &&
                   !capabilities.canApprove &&
                   !capabilities.canSend ? (
@@ -759,6 +806,62 @@ export function QuotationDetailPage() {
                   </>
                 ) : (
                   <span>Confirm Approval</span>
+                )}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={rejectDialogOpen} onOpenChange={setRejectDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Reject Quotation</DialogTitle>
+            <DialogDescription>
+              Mark {quotation.quotationNumber} as Rejected and record the reason in version history.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            onSubmit={rejectForm.handleSubmit(handleRejectSubmit)}
+            className="space-y-4"
+            noValidate
+          >
+            {rejectMutation.error ? (
+              <Alert variant="error" title="Rejection failed">
+                {rejectMutation.error.message}
+              </Alert>
+            ) : null}
+
+            <FormField
+              id="reject-comment"
+              label="Rejection reason"
+              hint="Recorded in quotation version history."
+              error={rejectForm.formState.errors.comment?.message}
+            >
+              <Textarea
+                rows={3}
+                placeholder="e.g., Margin below threshold or client requested scope revision"
+                {...rejectForm.register('comment')}
+              />
+            </FormField>
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setRejectDialogOpen(false)}
+                disabled={rejectMutation.isPending}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" variant="danger" disabled={rejectMutation.isPending}>
+                {rejectMutation.isPending ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    <span>Rejecting...</span>
+                  </>
+                ) : (
+                  <span>Confirm Rejection</span>
                 )}
               </Button>
             </DialogFooter>

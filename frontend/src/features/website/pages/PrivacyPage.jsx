@@ -31,7 +31,7 @@ export function PrivacyPage() {
         <div className="home-blueprint__container max-w-4xl space-y-8">
           <Alert
             variant="warning"
-            className="rounded-none bp-reveal"
+            className="bp-reveal"
             title={PRIVACY_META.legalNoticeTitle}
           >
             <p>{PRIVACY_META.legalNoticeDescription}</p>

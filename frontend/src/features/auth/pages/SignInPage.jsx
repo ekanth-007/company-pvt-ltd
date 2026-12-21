@@ -124,7 +124,7 @@ export function SignInPage({ mode = 'staff' }) {
         </div>
         <div className="home-blueprint__dim-rule bp-hero-rule mb-4" aria-hidden="true" />
 
-        <Card className="w-full rounded-none border-2 border-navy-950/20 bg-[color:var(--bp-whiteprint)] shadow-elevated bp-reveal">
+        <Card className="w-full border-surface-border bg-[color:var(--bp-whiteprint)] shadow-elevated bp-reveal">
           <CardHeader className="border-b border-navy-950/15 pb-5">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <Badge variant={isClientMode ? 'success' : 'info'} icon={LockKeyhole}>
@@ -182,7 +182,8 @@ export function SignInPage({ mode = 'staff' }) {
                 <div className="space-y-3">
                   <p>
                     Signed in as <strong>{currentUser.email || currentUser.name}</strong> (
-                    {ROLE_LABELS[currentUser.role] || currentUser.role}).
+                    {ROLE_LABELS[currentUser.role] || currentUser.role}
+                    {currentUser.employeeCode ? ` · ${currentUser.employeeCode}` : ''}).
                   </p>
                   <div className="flex flex-wrap gap-2">
                     <Button asChild size="sm" variant="primary">
@@ -207,7 +208,16 @@ export function SignInPage({ mode = 'staff' }) {
             ) : null}
 
             {signInMutation.isError || portalError ? (
-              <Alert variant="error" title="Sign in failed" className="rounded-none">
+              <Alert
+                variant="error"
+                title={
+                  signInMutation.error?.code === 'LATE_LOGIN' ||
+                  signInMutation.error?.code === 'HOLIDAY'
+                    ? 'Login Denied — Admin Approval Required'
+                    : 'Sign in failed'
+                }
+                className="rounded-none"
+              >
                 <p>
                   {portalError ||
                     signInMutation.error?.message ||
@@ -217,11 +227,16 @@ export function SignInPage({ mode = 'staff' }) {
             ) : null}
 
             <form noValidate onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-              <FormField id="email" label="Work Email" required error={errors.email?.message}>
+              <FormField
+                id="email"
+                label={isClientMode ? 'Work Email' : 'Work Email or Employee ID'}
+                required
+                error={errors.email?.message}
+              >
                 <Input
-                  type="email"
-                  placeholder="name@company.com"
-                  autoComplete="email"
+                  type={isClientMode ? 'email' : 'text'}
+                  placeholder={isClientMode ? 'name@company.com' : 'name@company.com or EMP-1'}
+                  autoComplete="username"
                   disabled={signInMutation.isPending}
                   {...register('email')}
                 />

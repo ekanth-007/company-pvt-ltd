@@ -9,7 +9,9 @@ import com.friendship.dto.response.ProjectDto;
 import com.friendship.dto.response.ProjectDto.ProjectMemberDto;
 import com.friendship.dto.response.TaskDto;
 import com.friendship.dto.response.TaskDto.TaskActivityDto;
+import com.friendship.dto.response.TaskDto.TaskAttachmentDto;
 import com.friendship.dto.response.TaskDto.TaskCommentDto;
+import com.friendship.dto.response.TaskDto.TaskReviewDto;
 import com.friendship.dto.response.TeamMemberDto;
 import com.friendship.dto.response.TeamMemberDto.AssignedProjectSummary;
 import com.friendship.dto.response.VisibilityPartitionedResponse;
@@ -21,9 +23,12 @@ import com.friendship.entity.ProjectActivity;
 import com.friendship.entity.ProjectMember;
 import com.friendship.entity.Task;
 import com.friendship.entity.TaskActivity;
+import com.friendship.entity.TaskAttachment;
 import com.friendship.entity.TaskComment;
+import com.friendship.entity.TaskReview;
 import com.friendship.enums.TaskStatus;
 import com.friendship.enums.VisibilityScope;
+import com.friendship.service.impl.ProjectPaymentSummaryHelper.ProjectPaymentSummary;
 import java.time.LocalDate;
 import java.util.Collections;
 import java.util.List;
@@ -41,6 +46,15 @@ public class DeliveryMapper {
     private final ObjectMapper objectMapper;
 
     public ProjectDto toProjectDto(Project project, List<ProjectMember> members, boolean includeInternal) {
+        return toProjectDto(project, members, includeInternal, null);
+    }
+
+    public ProjectDto toProjectDto(
+            Project project,
+            List<ProjectMember> members,
+            boolean includeInternal,
+            ProjectPaymentSummary paymentSummary
+    ) {
         List<ProjectMemberDto> memberDtos = members == null
                 ? List.of()
                 : members.stream()
@@ -51,6 +65,10 @@ public class DeliveryMapper {
                                 m.getRoleLabel()
                         ))
                         .toList();
+
+        ProjectPaymentSummary summary = includeInternal && paymentSummary != null
+                ? paymentSummary
+                : null;
 
         return new ProjectDto(
                 project.getId(),
@@ -67,6 +85,20 @@ public class DeliveryMapper {
                 project.getProgressPercent(),
                 project.getSummary(),
                 includeInternal ? project.getInternalNotes() : null,
+                includeInternal ? project.getBudgetAmount() : null,
+                project.getCurrency(),
+                summary != null ? summary.advancePaidAmount() : null,
+                summary != null ? summary.invoicePaidAmount() : null,
+                summary != null ? summary.paidAmount() : null,
+                summary != null ? summary.remainingAmount() : null,
+                summary != null ? summary.pendingVerificationAmount() : null,
+                project.getRequirementsText(),
+                project.getProjectRequest() != null ? project.getProjectRequest().getId() : null,
+                project.getCompletedAt(),
+                project.getVerifiedBy() != null ? project.getVerifiedBy().getId() : null,
+                project.getVerifiedBy() != null ? project.getVerifiedBy().getFullName() : null,
+                project.getClientConfirmedAt(),
+                project.getClientConfirmedBy() != null ? project.getClientConfirmedBy().getFullName() : null,
                 memberDtos,
                 project.getCreatedAt(),
                 project.getUpdatedAt()
@@ -138,9 +170,20 @@ public class DeliveryMapper {
             List<TaskActivity> activities,
             Map<String, Boolean> capabilities
     ) {
+        return toTaskDto(task, comments, activities, List.of(), List.of(), capabilities);
+    }
+
+    public TaskDto toTaskDto(
+            Task task,
+            List<TaskComment> comments,
+            List<TaskActivity> activities,
+            List<TaskReview> reviews,
+            List<TaskAttachment> attachments,
+            Map<String, Boolean> capabilities
+    ) {
         boolean blocked = task.getStatus() == TaskStatus.BLOCKED;
         boolean overdue = task.getDueDate() != null
-                && task.getStatus() != TaskStatus.DONE
+                && !task.getStatus().isCompleted()
                 && task.getDueDate().isBefore(LocalDate.now());
 
         List<TaskCommentDto> commentDtos = comments == null
@@ -169,6 +212,34 @@ public class DeliveryMapper {
                         ))
                         .toList();
 
+        List<TaskReviewDto> reviewDtos = reviews == null
+                ? List.of()
+                : reviews.stream()
+                        .map(r -> new TaskReviewDto(
+                                r.getId(),
+                                r.getDecision().name(),
+                                r.getFeedback(),
+                                r.getReviewer() != null ? r.getReviewer().getFullName() : null,
+                                r.getSubmittedBy() != null ? r.getSubmittedBy().getFullName() : null,
+                                r.getCreatedAt()
+                        ))
+                        .toList();
+
+        List<TaskAttachmentDto> attachmentDtos = attachments == null
+                ? List.of()
+                : attachments.stream()
+                        .map(att -> new TaskAttachmentDto(
+                                att.getId(),
+                                att.getFileName(),
+                                att.getMimeType(),
+                                att.getFileSizeBytes(),
+                                att.getAttachmentType(),
+                                att.getUploadedBy() != null ? att.getUploadedBy().getFullName() : null,
+                                "/api/tasks/" + task.getId() + "/attachments/" + att.getId() + "/download",
+                                att.getCreatedAt()
+                        ))
+                        .toList();
+
         return new TaskDto(
                 task.getId(),
                 task.getTitle(),
@@ -185,6 +256,13 @@ public class DeliveryMapper {
                 task.getBlockedReason(),
                 blocked,
                 overdue,
+                task.getProgressPercent(),
+                task.getReviewFeedback(),
+                task.getSubmittedAt(),
+                task.getReviewedAt(),
+                task.getReviewer() != null ? task.getReviewer().getFullName() : null,
+                reviewDtos,
+                attachmentDtos,
                 commentDtos,
                 activityDtos,
                 capabilities,
@@ -212,7 +290,9 @@ public class DeliveryMapper {
                 profile.getUser().getEmail(),
                 phone,
                 profile.getLocation(),
-                profile.getAvailabilityStatus().name(),
+                profile.getAvailabilityStatus() != null
+                        ? profile.getAvailabilityStatus().name()
+                        : com.friendship.enums.AvailabilityStatus.AVAILABLE.name(),
                 profile.getManager() != null ? profile.getManager().getFullName() : null,
                 readSkills(profile.getSkillsJson()),
                 projectSummaries,

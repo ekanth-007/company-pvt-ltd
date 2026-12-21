@@ -61,15 +61,12 @@ describe('Phase 2 Public Website — Engage, Careers, Contact, FAQ & Legal Pages
     vi.restoreAllMocks();
   });
 
-  it('renders CareersPage with template notice, culture principles, and department filtering', async () => {
+  it('renders CareersPage with culture principles and department filtering', async () => {
     const user = userEvent.setup();
     renderWebsiteRoute(<CareersPage />, '/careers');
 
     expect(
       screen.getByRole('heading', { name: /Build Reliable Software & Advisory With Us/i })
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/Illustrative Role Templates — Direct Applications Pending API Contract/i)
     ).toBeInTheDocument();
     expect(screen.getByText('Engineering Craft & Reliability')).toBeInTheDocument();
     expect(screen.getByText('Full-Stack Engineer (React & Spring Boot)')).toBeInTheDocument();
@@ -235,13 +232,9 @@ describe('Phase 2 Public Website — Engage, Careers, Contact, FAQ & Legal Pages
     ).toBeGreaterThanOrEqual(1);
   });
 
-  it('renders FaqPage with placeholder notice, accessible accordion toggles, and search/empty state', async () => {
+  it('renders FaqPage with accessible accordion toggles, search, and empty state', async () => {
     const user = userEvent.setup();
     renderWebsiteRoute(<FaqPage />, '/faq');
-
-    expect(
-      screen.getByText(/Reviewed Content Placeholders — Informational Guidance Only/i)
-    ).toBeInTheDocument();
 
     const firstQuestionBtn = screen.getByRole('button', {
       name: /How does Friendship start a new software or consulting engagement\?/i,

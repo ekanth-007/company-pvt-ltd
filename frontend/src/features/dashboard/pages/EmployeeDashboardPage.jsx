@@ -38,7 +38,6 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import {
   EMPLOYEE_NAV_ITEMS,
   getPortalNavigation,
-  getPortalNotificationsPath,
   getPortalProfilePath,
 } from '@/lib/constants/navigation';
 import { PORTALS } from '@/lib/constants/roles';
@@ -150,13 +149,11 @@ export function EmployeeDashboardPage({ user = null, isLoading = false }) {
       <PortalShellBanner
         title="Employee Dashboard"
         subtitle="Delivery workspace for your assigned projects, tasks, upcoming due dates, team directory, documents, and notification center."
-        portalBadge="Internal Workspace"
-        badgeVariant="info"
         phaseBadge="Phase 7 Employee Portal"
         user={user}
         isLoading={isLoading}
         boundaryTitle="API-Authorized Employee Records"
-        boundaryMessage="Employee views display only records authorized for your account by the backend. Attendance and leave request workflows remain gated until backend policy contracts exist."
+        boundaryMessage="Employee views display only projects, tasks, attendance records, and leave requests authorized for your account by the backend."
         boundaryVariant="info"
         apiReadinessTitle={isContractPending ? 'API Contract Pending' : undefined}
         apiReadinessMessage={
@@ -164,11 +161,6 @@ export function EmployeeDashboardPage({ user = null, isLoading = false }) {
             ? 'Configure VITE_EMPLOYEE_DASHBOARD_ENDPOINT once the employee portal API is approved. No simulated task counts or placeholder schedules are shown.'
             : undefined
         }
-        primaryAction={{
-          label: 'Notifications',
-          to: getPortalNotificationsPath(PORTALS.EMPLOYEE),
-          icon: Bell,
-        }}
         secondaryAction={{
           label: 'Profile',
           to: getPortalProfilePath(PORTALS.EMPLOYEE),
@@ -342,6 +334,44 @@ export function EmployeeDashboardPage({ user = null, isLoading = false }) {
                 </CardContent>
               </Card>
             </div>
+
+            {data.assignedProjects?.length ? (
+              <Card>
+                <CardHeader className="flex flex-row items-center justify-between gap-2">
+                  <div>
+                    <CardTitle className="text-base">My Assigned Projects</CardTitle>
+                    <CardDescription>
+                      Active delivery workspaces linked to your account.
+                    </CardDescription>
+                  </div>
+                  <Button variant="outline" size="sm" asChild>
+                    <Link to="/employee/projects">All Projects</Link>
+                  </Button>
+                </CardHeader>
+                <CardContent>
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {data.assignedProjects.map((proj) => (
+                      <Link
+                        key={proj.id}
+                        to={`/employee/projects/${proj.id}`}
+                        className="block rounded-md border border-surface-border bg-surface-canvas/50 p-3 transition-colors hover:border-brand-blue/40 hover:bg-surface-canvas"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-sm font-semibold text-navy-950">
+                            {proj.name}
+                          </span>
+                          <Badge variant="neutral">{proj.status || 'ACTIVE'}</Badge>
+                        </div>
+                        <p className="mt-1 truncate text-xs text-ink-muted">
+                          {proj.clientName || 'Client Project'}
+                          {proj.progressPercent != null ? ` · ${proj.progressPercent}% complete` : ''}
+                        </p>
+                      </Link>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            ) : null}
           </div>
         ) : null}
       </section>

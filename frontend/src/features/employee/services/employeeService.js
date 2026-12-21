@@ -272,6 +272,13 @@ function normalizeEmployeeTask(raw) {
     blockedReason: String(raw.blockedReason || ''),
     isBlocked: typeof raw.isBlocked === 'boolean' ? raw.isBlocked : status === 'BLOCKED',
     isOverdue: typeof raw.isOverdue === 'boolean' ? raw.isOverdue : undefined,
+    progressPercent: Number.isFinite(Number(raw.progressPercent)) ? Number(raw.progressPercent) : 0,
+    reviewFeedback: raw.reviewFeedback || '',
+    submittedAt: raw.submittedAt || null,
+    reviewedAt: raw.reviewedAt || null,
+    reviewerName: raw.reviewerName || '',
+    reviews: Array.isArray(raw.reviews) ? raw.reviews : [],
+    attachments: Array.isArray(raw.attachments) ? raw.attachments : [],
     comments: Array.isArray(raw.comments) ? raw.comments : [],
     activityHistory: Array.isArray(raw.activityHistory) ? raw.activityHistory : [],
     updatedAt: raw.updatedAt || null,
@@ -440,17 +447,23 @@ export async function getEmployeeTask(id) {
   throw createApiContractPendingError('Employee Task Detail', EMPLOYEE_ENV_KEYS.tasks);
 }
 
-export async function updateEmployeeTaskStatus({ id, status, blockedReason = '', note = '' }) {
+export async function updateEmployeeTaskStatus({
+  id,
+  status,
+  blockedReason = '',
+  note = '',
+  progressPercent,
+}) {
   const { tasksEndpoint } = getEmployeeConfig();
   const safeId = String(id || '').trim();
   if (!safeId) throw createNotFoundError('Task', safeId);
 
   if (tasksEndpoint) {
-    const response = await http.patch(`${tasksEndpoint}/${encodeURIComponent(safeId)}/status`, {
-      status,
-      blockedReason,
-      note,
-    });
+    const payload = { status, blockedReason, note };
+    if (progressPercent !== undefined && progressPercent !== null && progressPercent !== '') {
+      payload.progressPercent = Number(progressPercent);
+    }
+    const response = await http.patch(`${tasksEndpoint}/${encodeURIComponent(safeId)}/status`, payload);
     const data = response?.data && typeof response.data === 'object' ? response.data : {};
     const candidate = data.item || data.task || data.data || data;
     return {
@@ -460,6 +473,47 @@ export async function updateEmployeeTaskStatus({ id, status, blockedReason = '',
   }
 
   throw createApiContractPendingError('Update Task Status', EMPLOYEE_ENV_KEYS.tasks);
+}
+
+export async function startEmployeeTask(id) {
+  const { tasksEndpoint } = getEmployeeConfig();
+  const safeId = String(id || '').trim();
+  if (!safeId || !tasksEndpoint) {
+    throw createApiContractPendingError('Start Task', EMPLOYEE_ENV_KEYS.tasks);
+  }
+  const response = await http.post(`${tasksEndpoint}/${encodeURIComponent(safeId)}/start`);
+  const data = response?.data && typeof response.data === 'object' ? response.data : {};
+  return { item: normalizeEmployeeTask(data.item || data.data || data), mode: 'api' };
+}
+
+export async function submitEmployeeTask({ id, progressPercent = 100, summary = '', deliverableLink = '' }) {
+  const { tasksEndpoint } = getEmployeeConfig();
+  const safeId = String(id || '').trim();
+  if (!safeId || !tasksEndpoint) {
+    throw createApiContractPendingError('Submit Task', EMPLOYEE_ENV_KEYS.tasks);
+  }
+  const response = await http.post(`${tasksEndpoint}/${encodeURIComponent(safeId)}/submit`, {
+    progressPercent: Number(progressPercent),
+    summary: String(summary || '').trim() || undefined,
+    deliverableLink: String(deliverableLink || '').trim() || undefined,
+  });
+  const data = response?.data && typeof response.data === 'object' ? response.data : {};
+  return { item: normalizeEmployeeTask(data.item || data.data || data), mode: 'api' };
+}
+
+export async function uploadEmployeeTaskAttachment({ id, file, attachmentType = 'WORK_SUBMISSION' }) {
+  const { tasksEndpoint } = getEmployeeConfig();
+  const safeId = String(id || '').trim();
+  if (!safeId || !tasksEndpoint) {
+    throw createApiContractPendingError('Upload Task Attachment', EMPLOYEE_ENV_KEYS.tasks);
+  }
+  const formData = new FormData();
+  formData.append('file', file);
+  if (attachmentType) formData.append('attachmentType', attachmentType);
+  const response = await http.post(`${tasksEndpoint}/${encodeURIComponent(safeId)}/attachments`, formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+  return response?.data;
 }
 
 export async function addEmployeeTaskComment({ id, body }) {
@@ -648,6 +702,22 @@ export async function listEmployeeNotifications(params = {}) {
   }
 
   throw createApiContractPendingError('Employee Notifications', EMPLOYEE_ENV_KEYS.notifications);
+}
+
+export async function getEmployeeUnreadNotificationsCount() {
+  const { notificationsEndpoint } = getEmployeeConfig();
+  if (!notificationsEndpoint) {
+    throw createApiContractPendingError(
+      'Employee Unread Notifications Count',
+      EMPLOYEE_ENV_KEYS.notifications
+    );
+  }
+
+  const response = await http.get(`${notificationsEndpoint}/unread-count`);
+  const data = response?.data && typeof response.data === 'object' ? response.data : {};
+  return {
+    unreadCount: Number(data.unreadCount ?? data.count ?? 0),
+  };
 }
 
 export async function markEmployeeNotificationRead(id) {

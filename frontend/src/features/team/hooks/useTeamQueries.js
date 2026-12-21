@@ -1,5 +1,10 @@
-import { useQuery } from '@tanstack/react-query';
-import { getTeamMember, listTeamMembers } from '@/features/team/services/teamService';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  getTeamMember,
+  listAssignableTeamUsers,
+  listTeamMembers,
+  upsertTeamMember,
+} from '@/features/team/services/teamService';
 import { queryKeys } from '@/lib/constants/queryKeys';
 
 export const TEAM_QUERY_KEYS = queryKeys.feature('team');
@@ -46,5 +51,33 @@ export function useTeamMemberDetail(id, options = {}) {
     enabled: Boolean(id) && (options.enabled ?? true),
     retry: shouldRetryTeamQuery,
     ...options,
+  });
+}
+
+/**
+ * Fetch active internal staff users eligible for Team Directory profile management.
+ */
+export function useAssignableTeamUsers(options = {}) {
+  return useQuery({
+    queryKey: [...TEAM_QUERY_KEYS.all, 'assignees'],
+    queryFn: () => listAssignableTeamUsers(),
+    retry: shouldRetryTeamQuery,
+    ...options,
+  });
+}
+
+/**
+ * Create or update an employee team directory profile.
+ */
+export function useUpsertTeamMemberMutation(options = {}) {
+  const queryClient = useQueryClient();
+  const { onSuccess, ...restOptions } = options;
+  return useMutation({
+    mutationFn: (payload) => upsertTeamMember(payload),
+    onSuccess: (data, variables, context) => {
+      queryClient.invalidateQueries({ queryKey: TEAM_QUERY_KEYS.all });
+      onSuccess?.(data, variables, context);
+    },
+    ...restOptions,
   });
 }

@@ -1,6 +1,5 @@
 import * as React from 'react';
 import { ChevronDown, HelpCircle, Search } from 'lucide-react';
-import { Alert } from '@/components/feedback/Alert';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
@@ -8,7 +7,7 @@ import { Label } from '@/components/ui/Label';
 import { CtaBanner } from '@/features/website/components/CtaBanner';
 import { PageHero } from '@/features/website/components/PageHero';
 import { SeoHead } from '@/features/website/components/SeoHead';
-import { FAQ_CATEGORIES, FAQ_META } from '@/features/website/data/engageWebsiteData';
+import { FAQ_CATEGORIES } from '@/features/website/data/engageWebsiteData';
 import { useBlueprintReveal } from '@/hooks/useBlueprintReveal';
 import { cn } from '@/lib/utils/cn';
 
@@ -86,10 +85,6 @@ export function FaqPage() {
 
       <section className="home-blueprint__band-light">
         <div className="home-blueprint__container max-w-5xl space-y-10">
-          <Alert variant="info" className="rounded-none bp-reveal" title={FAQ_META.noticeTitle}>
-            <p>{FAQ_META.noticeDescription}</p>
-          </Alert>
-
           <section
             aria-label="Search and filter FAQs"
             className="bp-reveal space-y-4 border border-[color:var(--bp-rule-dark-strong)] bg-[color:var(--bp-whiteprint-alt)] p-5"
@@ -120,6 +115,7 @@ export function FaqPage() {
                     key={name}
                     type="button"
                     size="sm"
+                    className="min-h-[44px] px-3.5"
                     variant={isSelected ? 'primary' : 'outline'}
                     aria-pressed={isSelected}
                     onClick={() => setSelectedCategory(name)}
@@ -133,7 +129,7 @@ export function FaqPage() {
 
           {filteredCategories.length === 0 ? (
             <EmptyState
-              className="rounded-none border-[color:var(--bp-rule-dark-strong)] bg-[color:var(--bp-whiteprint)]"
+              className="border-[color:var(--bp-rule-dark-strong)] bg-[color:var(--bp-whiteprint)]"
               icon={HelpCircle}
               title="No matching questions found"
               description="Try a different search keyword or reset the category filter to browse all questions."
@@ -183,12 +179,12 @@ export function FaqPage() {
                               aria-expanded={isOpen}
                               aria-controls={panelId}
                               onClick={() => toggleItem(item.id)}
-                              className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left text-sm font-semibold text-[color:var(--bp-ink-dark)] transition-colors hover:bg-[color:var(--bp-whiteprint-alt)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[color:var(--bp-accent-signal)] sm:text-base"
+                              className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left text-sm font-semibold text-[color:var(--bp-ink-dark)] transition-colors hover:bg-[color:var(--bp-whiteprint-alt)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[color:var(--focus-ring-color)] sm:text-base"
                             >
                               <span>{item.question}</span>
                               <ChevronDown
                                 className={cn(
-                                  'h-4 w-4 shrink-0 text-[color:var(--bp-ink-dark-muted)] transition-transform',
+                                  'h-4 w-4 shrink-0 text-[color:var(--bp-ink-dark-muted)] transition-transform duration-200 ease-out',
                                   isOpen && 'rotate-180 text-[color:var(--color-primary)]'
                                 )}
                                 aria-hidden="true"
@@ -199,10 +195,15 @@ export function FaqPage() {
                             id={panelId}
                             role="region"
                             aria-labelledby={buttonId}
-                            hidden={!isOpen}
-                            className="border-t border-[color:var(--bp-rule-dark)] bg-[color:var(--bp-whiteprint-alt)] px-5 py-4 text-sm leading-relaxed text-[color:var(--bp-ink-dark)]"
+                            aria-hidden={!isOpen}
+                            data-open={isOpen ? 'true' : 'false'}
+                            className="bp-accordion-panel"
                           >
-                            {item.answer}
+                            <div className="bp-accordion-inner">
+                              <div className="border-t border-[color:var(--bp-rule-dark)] bg-[color:var(--bp-whiteprint-alt)] px-5 py-4 text-sm leading-relaxed text-[color:var(--bp-ink-dark)]">
+                                {item.answer}
+                              </div>
+                            </div>
                           </div>
                         </div>
                       );

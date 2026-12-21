@@ -91,10 +91,14 @@ function normalizeListResponse(rawPayload, params = {}, defaultCapabilities = {}
           : [];
 
   const pageSize = Number(
-    data.pagination?.pageSize ?? data.size ?? params.pageSize ?? DEFAULT_CRM_PAGE_SIZE
+    data.pagination?.pageSize ?? data.pageSize ?? data.size ?? params.pageSize ?? DEFAULT_CRM_PAGE_SIZE
   );
   const totalItems = Number(
-    data.pagination?.totalItems ?? data.totalElements ?? data.total ?? rawItems.length
+    data.pagination?.totalItems ??
+      data.totalItems ??
+      data.totalElements ??
+      data.total ??
+      rawItems.length
   );
   const totalPages = Math.max(
     1,
@@ -108,7 +112,9 @@ function normalizeListResponse(rawPayload, params = {}, defaultCapabilities = {}
     Math.max(
       1,
       Number(
-        data.pagination?.page ?? (data.number !== undefined ? data.number + 1 : (params.page ?? 1))
+        data.pagination?.page ??
+          data.page ??
+          (data.number !== undefined ? data.number + 1 : (params.page ?? 1))
       )
     ),
     totalPages

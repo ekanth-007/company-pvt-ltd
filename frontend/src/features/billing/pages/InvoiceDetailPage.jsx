@@ -22,6 +22,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { openAuthenticatedDownload } from '@/services/api/download';
 import { PaymentEntryDialog } from '@/features/billing/components/PaymentEntryDialog';
 import { PaymentVerificationControls } from '@/features/billing/components/PaymentVerificationControls';
 import { PaymentDetailsDialog } from '@/features/payments/components/PaymentDetailsDialog';
@@ -91,8 +92,8 @@ export function InvoiceDetailPage() {
     setActionBusyKey(`${entityType}-${record.id}-${actionType}`);
     try {
       const result = await requestBillingDocumentAction({ entityType, record, actionType });
-      if (result.url && typeof window !== 'undefined') {
-        window.open(result.url, '_blank', 'noopener,noreferrer');
+      if (result.url) {
+        await openAuthenticatedDownload(result.url, result.fileName);
       }
       if (
         actionType === 'print' &&
@@ -131,11 +132,11 @@ export function InvoiceDetailPage() {
     return (
       <div className="space-y-4">
         <Link
-          to="/admin/billing"
+          to="/admin/finance/invoices"
           className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-blue hover:text-navy-800 hover:underline"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          <span>Back to Billing Overview</span>
+          <span>Back to Invoices & Payments</span>
         </Link>
         <ErrorState
           title={
@@ -152,11 +153,11 @@ export function InvoiceDetailPage() {
     return (
       <div className="space-y-4">
         <Link
-          to="/admin/billing"
+          to="/admin/finance/invoices"
           className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-blue hover:text-navy-800 hover:underline"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          <span>Back to Billing Overview</span>
+          <span>Back to Invoices & Payments</span>
         </Link>
         <EmptyState
           icon={Receipt}
@@ -219,16 +220,17 @@ export function InvoiceDetailPage() {
         <Breadcrumbs
           items={[
             { label: 'Admin', to: '/admin' },
-            { label: 'Billing', to: '/admin/billing' },
+            { label: 'Finance & Accounts', to: '/admin/finance' },
+            { label: 'Invoices & Payments', to: '/admin/finance/invoices' },
             { label: invoice.invoiceNumber },
           ]}
         />
         <Link
-          to="/admin/billing"
+          to="/admin/finance/invoices"
           className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-blue hover:text-navy-800 hover:underline"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          <span>Back to Billing Overview</span>
+          <span>Back to Invoices & Payments</span>
         </Link>
       </div>
 

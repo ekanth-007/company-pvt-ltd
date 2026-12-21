@@ -1,12 +1,25 @@
 import { z } from 'zod';
 import { emailSchema, nonEmptyString } from '@/lib/validation/commonSchemas';
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMPLOYEE_ID_REGEX = /^[A-Za-z0-9][A-Za-z0-9._-]{1,39}$/;
+
 /**
  * Zod schemas for Phase 3 authentication workflows.
  * Passwords are intentionally NOT trimmed so whitespace characters remain exact.
  */
 export const signInSchema = z.object({
-  email: emailSchema,
+  email: z
+    .string({ required_error: 'Email or Employee ID is required' })
+    .trim()
+    .refine(
+      (val) => {
+        if (!val) return false;
+        if (val.includes('@')) return EMAIL_REGEX.test(val) && val.length <= 255;
+        return EMPLOYEE_ID_REGEX.test(val);
+      },
+      { message: 'Enter a valid email address' }
+    ),
   password: z
     .string({ required_error: 'Password is required' })
     .min(1, 'Password is required')

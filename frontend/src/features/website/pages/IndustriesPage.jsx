@@ -73,7 +73,7 @@ export function IndustriesPage() {
                           >
                             <span
                               aria-hidden="true"
-                              className="mt-2 h-1.5 w-1.5 shrink-0 bg-amber-600"
+                              className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-700"
                             />
                             <span>{challenge}</span>
                           </li>

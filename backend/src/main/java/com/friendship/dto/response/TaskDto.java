@@ -21,6 +21,13 @@ public record TaskDto(
         String blockedReason,
         boolean isBlocked,
         boolean isOverdue,
+        int progressPercent,
+        String reviewFeedback,
+        Instant submittedAt,
+        Instant reviewedAt,
+        String reviewerName,
+        List<TaskReviewDto> reviews,
+        List<TaskAttachmentDto> attachments,
         List<TaskCommentDto> comments,
         List<TaskActivityDto> activityHistory,
         Map<String, Boolean> capabilities,
@@ -43,6 +50,28 @@ public record TaskDto(
             String summary,
             String actorName,
             String visibility,
+            Instant createdAt
+    ) {
+    }
+
+    public record TaskReviewDto(
+            Long id,
+            String decision,
+            String feedback,
+            String reviewerName,
+            String submittedByName,
+            Instant createdAt
+    ) {
+    }
+
+    public record TaskAttachmentDto(
+            Long id,
+            String fileName,
+            String mimeType,
+            Long fileSizeBytes,
+            String attachmentType,
+            String uploadedByName,
+            String downloadUrl,
             Instant createdAt
     ) {
     }

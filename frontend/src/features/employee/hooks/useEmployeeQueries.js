@@ -15,6 +15,7 @@ import {
   getEmployeeProfile,
   getEmployeeProject,
   getEmployeeTask,
+  getEmployeeUnreadNotificationsCount,
   listEmployeeDocuments,
   listEmployeeNotifications,
   listEmployeeProjects,
@@ -22,9 +23,12 @@ import {
   markAllEmployeeNotificationsRead,
   markEmployeeNotificationRead,
   recordEmployeeAttendanceAction,
+  startEmployeeTask,
   submitEmployeeLeaveRequest,
+  submitEmployeeTask,
   updateEmployeeProfile,
   updateEmployeeTaskStatus,
+  uploadEmployeeTaskAttachment,
 } from '@/features/employee/services/employeeService';
 import { queryKeys } from '@/lib/constants/queryKeys';
 
@@ -35,7 +39,10 @@ export const EMPLOYEE_QUERY_KEYS = Object.freeze({
   documents: queryKeys.feature('employee-documents'),
   attendance: queryKeys.feature('employee-attendance'),
   leave: queryKeys.feature('employee-leave'),
-  notifications: queryKeys.feature('employee-notifications'),
+  notifications: {
+    ...queryKeys.feature('employee-notifications'),
+    unreadCount: () => ['employee-notifications', 'unread-count'],
+  },
   profile: queryKeys.feature('employee-profile'),
 });
 
@@ -153,6 +160,7 @@ export function useUpdateEmployeeTaskStatusMutation(options = {}) {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: EMPLOYEE_QUERY_KEYS.tasks.lists() }),
         queryClient.invalidateQueries({ queryKey: EMPLOYEE_QUERY_KEYS.dashboard.all }),
+        queryClient.invalidateQueries({ queryKey: EMPLOYEE_QUERY_KEYS.projects.details() }),
         variables?.id
           ? queryClient.invalidateQueries({
               queryKey: EMPLOYEE_QUERY_KEYS.tasks.detail(variables.id),
@@ -183,6 +191,55 @@ export function useAddEmployeeTaskCommentMutation(options = {}) {
       if (onSuccess) await onSuccess(data, variables, context);
     },
     ...restOptions,
+  });
+}
+
+export function useStartEmployeeTaskMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: startEmployeeTask,
+    onSuccess: async (_data, id) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: EMPLOYEE_QUERY_KEYS.dashboard.all }),
+        queryClient.invalidateQueries({ queryKey: EMPLOYEE_QUERY_KEYS.tasks.lists() }),
+        queryClient.invalidateQueries({ queryKey: EMPLOYEE_QUERY_KEYS.projects.details() }),
+        id ? queryClient.invalidateQueries({ queryKey: EMPLOYEE_QUERY_KEYS.tasks.detail(id) }) : Promise.resolve(),
+      ]);
+    },
+  });
+}
+
+export function useSubmitEmployeeTaskMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: submitEmployeeTask,
+    onSuccess: async (_data, variables) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: EMPLOYEE_QUERY_KEYS.dashboard.all }),
+        queryClient.invalidateQueries({ queryKey: EMPLOYEE_QUERY_KEYS.tasks.lists() }),
+        queryClient.invalidateQueries({ queryKey: EMPLOYEE_QUERY_KEYS.projects.details() }),
+        variables?.id
+          ? queryClient.invalidateQueries({ queryKey: EMPLOYEE_QUERY_KEYS.tasks.detail(variables.id) })
+          : Promise.resolve(),
+      ]);
+    },
+  });
+}
+
+export function useUploadEmployeeTaskAttachmentMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: uploadEmployeeTaskAttachment,
+    onSuccess: async (_data, variables) => {
+      if (variables?.id) {
+        await Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: EMPLOYEE_QUERY_KEYS.tasks.detail(variables.id),
+          }),
+          queryClient.invalidateQueries({ queryKey: EMPLOYEE_QUERY_KEYS.projects.details() }),
+        ]);
+      }
+    },
   });
 }
 
@@ -257,6 +314,15 @@ export function useEmployeeNotifications(params = {}, options = {}) {
   return useQuery({
     queryKey: EMPLOYEE_QUERY_KEYS.notifications.list(normalized),
     queryFn: () => listEmployeeNotifications(normalized),
+    retry: shouldRetryEmployeeQuery,
+    ...options,
+  });
+}
+
+export function useEmployeeUnreadNotificationsCount(options = {}) {
+  return useQuery({
+    queryKey: EMPLOYEE_QUERY_KEYS.notifications.unreadCount(),
+    queryFn: () => getEmployeeUnreadNotificationsCount(),
     retry: shouldRetryEmployeeQuery,
     ...options,
   });

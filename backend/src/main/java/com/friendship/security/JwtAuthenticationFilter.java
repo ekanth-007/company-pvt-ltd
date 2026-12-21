@@ -73,6 +73,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             }
         }
 
+        // Tab-isolated clients authenticate strictly via per-tab Bearer tokens
+        // and must never fall back to shared browser cookies.
+        if ("tab".equalsIgnoreCase(request.getHeader("X-Auth-Mode"))) {
+            return null;
+        }
+
         Cookie[] cookies = request.getCookies();
         if (cookies != null) {
             String accessCookieName = appProperties.getCookie().getAccessName();

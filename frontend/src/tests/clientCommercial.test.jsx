@@ -688,5 +688,112 @@ describe('Phase 8 Client Portal — Commercial, Approvals & Support', () => {
       expect(screen.queryByText(/SECRET_INTERNAL_ONLY_MESSAGE_TEXT/i)).not.toBeInTheDocument();
       expect(screen.queryByText(/9999999999/i)).not.toBeInTheDocument();
     });
+
+    it('shows project advance paid and remaining balance due on Client Billing and submits remaining payment for the project', async () => {
+      clearClientCommercialEnvs();
+      vi.stubEnv('VITE_CLIENT_QUOTATIONS_ENDPOINT', '/api/v1/client/quotations');
+      vi.stubEnv('VITE_CLIENT_CONTRACTS_ENDPOINT', '/api/v1/client/contracts');
+      vi.stubEnv('VITE_CLIENT_INVOICES_ENDPOINT', '/api/v1/client/invoices');
+      const user = userEvent.setup();
+      vi.spyOn(http, 'get').mockImplementation(async (url) => {
+        if (url.includes('/client/quotations') || url.includes('/client/contracts')) {
+          return { data: { items: [], page: 1, pageSize: 5, totalItems: 0, totalPages: 1 } };
+        }
+        if (url.includes('/client/invoices')) {
+          return {
+            data: {
+              items: [],
+              page: 1,
+              pageSize: 5,
+              totalItems: 0,
+              totalPages: 1,
+              payments: [
+                {
+                  id: 1,
+                  receiptNumber: 'RCPT-ADV-101',
+                  paidAt: '2026-12-19T10:00:00Z',
+                  amount: 25000,
+                  currency: 'INR',
+                  methodLabel: 'UPI',
+                  status: 'SETTLED',
+                  referenceNumber: 'UTR-ADV-101',
+                  projectId: 10,
+                  projectName: 'Portal Demo Website',
+                },
+              ],
+              projectBalances: [
+                {
+                  projectId: 10,
+                  projectCode: 'PRJ-010',
+                  projectName: 'Portal Demo Website',
+                  organizationName: 'Client Org',
+                  status: 'ACTIVE',
+                  currency: 'INR',
+                  budgetAmount: 50000,
+                  advancePaidAmount: 25000,
+                  invoicePaidAmount: 0,
+                  paidAmount: 25000,
+                  remainingAmount: 25000,
+                  pendingVerificationAmount: 0,
+                  actionUrl: '/client/billing?tab=invoices&projectId=10',
+                },
+              ],
+              summary: {
+                currency: 'INR',
+                totalInvoiced: 0,
+                totalPaid: 0,
+                outstandingBalance: 0,
+              },
+            },
+          };
+        }
+        return { data: { items: [] } };
+      });
+
+      const postSpy = vi.spyOn(http, 'post').mockResolvedValue({
+        data: {
+          item: {
+            id: 2,
+            receiptNumber: 'SUB-102',
+            paidAt: '2026-12-20T12:00:00Z',
+            amount: 25000,
+            currency: 'INR',
+            methodLabel: 'UPI',
+            status: 'PENDING_VERIFICATION',
+            referenceNumber: 'UTR-REM-202',
+            projectId: 10,
+            projectName: 'Portal Demo Website',
+          },
+          message: 'Payment reference submitted for finance verification.',
+        },
+      });
+
+      renderClientCommercialRoutes(['/client/billing?tab=invoices&projectId=10']);
+
+      expect(
+        await screen.findByText(/Project Advance Paid & Remaining Payments Due/i)
+      ).toBeInTheDocument();
+      expect(screen.getAllByText('Portal Demo Website').length).toBeGreaterThanOrEqual(1);
+      expect(screen.getByText(/₹50,000/i)).toBeInTheDocument();
+      expect(screen.getByText(/Remaining Balance Due/i)).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: /Pay Remaining/i }));
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByLabelText(/Paid Amount/i)).toHaveValue(25000);
+
+      await user.type(within(dialog).getByLabelText(/Transaction Reference \/ UTR/i), 'UTR-REM-202');
+      await user.click(within(dialog).getByRole('button', { name: /Submit for Verification/i }));
+
+      await waitFor(() => {
+        expect(postSpy).toHaveBeenCalledWith(
+          '/api/v1/client/payments',
+          expect.objectContaining({
+            amount: 25000,
+            referenceNumber: 'UTR-REM-202',
+            projectId: 10,
+          })
+        );
+      });
+    });
   });
 });

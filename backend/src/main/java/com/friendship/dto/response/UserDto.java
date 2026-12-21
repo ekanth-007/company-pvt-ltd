@@ -5,6 +5,7 @@ import java.util.List;
 
 public record UserDto(
         Long id,
+        String employeeCode,
         String name,
         String email,
         String role,

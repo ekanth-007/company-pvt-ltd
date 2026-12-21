@@ -32,6 +32,7 @@ export const taskFormSchema = z.object({
   priority: z.enum(TASK_PRIORITIES, {
     errorMap: () => ({ message: 'Select a valid task priority' }),
   }),
+  assigneeId: z.string().trim().optional().or(z.literal('')),
   assigneeName: z
     .string()
     .trim()
@@ -39,6 +40,7 @@ export const taskFormSchema = z.object({
     .optional()
     .or(z.literal('')),
   projectId: z.string().trim().max(80).optional().or(z.literal('')),
+  milestoneId: z.string().trim().max(80).optional().or(z.literal('')),
   projectName: z
     .string()
     .trim()
@@ -59,14 +61,17 @@ export const taskCreateDefaultValues = {
   description: '',
   status: 'TODO',
   priority: 'MEDIUM',
+  assigneeId: '',
   assigneeName: '',
   projectId: '',
+  milestoneId: '',
   projectName: '',
   dueDate: '',
   blockedReason: '',
 };
 
 export const taskAssignSchema = z.object({
+  assigneeId: z.string().trim().optional().or(z.literal('')),
   assigneeName: z
     .string()
     .trim()

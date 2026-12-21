@@ -50,6 +50,7 @@ export function RefundPaymentDialog({ payment, open, onOpenChange, onRefunded })
         queryClient.invalidateQueries({ queryKey: ['admin-billing-payments'] }),
         queryClient.invalidateQueries({ queryKey: ['admin-billing-invoices'] }),
         queryClient.invalidateQueries({ queryKey: ['admin-payments-summary'] }),
+        queryClient.invalidateQueries({ queryKey: ['admin-finance'] }),
       ]);
       toastContext?.toast?.({
         title: 'Refund processed',

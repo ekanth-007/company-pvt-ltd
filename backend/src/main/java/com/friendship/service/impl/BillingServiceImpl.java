@@ -1,5 +1,6 @@
 package com.friendship.service.impl;
 
+import com.friendship.config.AttendanceClockConfig.SwitchableClock;
 import com.friendship.dto.request.BillingRequests.InvoiceCreateRequest;
 import com.friendship.dto.request.BillingRequests.InvoiceStatusPatchRequest;
 import com.friendship.dto.request.BillingRequests.PaymentRecordRequest;
@@ -25,6 +26,8 @@ import com.friendship.enums.PaymentStatus;
 import com.friendship.exception.BusinessRuleException;
 import com.friendship.exception.ResourceNotFoundException;
 import com.friendship.mapper.BillingAndSettingsMapper;
+import com.friendship.modules.finance.service.FinanceIntegrationService;
+import com.friendship.modules.payments.service.PaymentGatewayContext;
 import com.friendship.repository.ContractRepository;
 import com.friendship.repository.InvoiceItemRepository;
 import com.friendship.repository.InvoiceRepository;
@@ -45,14 +48,17 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class BillingServiceImpl implements BillingService {
@@ -68,6 +74,8 @@ public class BillingServiceImpl implements BillingService {
     private final NotificationService notificationService;
     private final BillingAndSettingsMapper mapper;
     private final CrmLookupHelper helper;
+    private final FinanceIntegrationService financeIntegrationService;
+    private final SwitchableClock attendanceClock;
 
     @Override
     @Transactional(readOnly = true)
@@ -164,7 +172,7 @@ public class BillingServiceImpl implements BillingService {
             throw new BusinessRuleException("EMPTY_INVOICE_ITEMS", "At least one invoice line item is required.");
         }
 
-        LocalDate issueDate = request.issueDate() != null ? request.issueDate() : LocalDate.now();
+        LocalDate issueDate = request.issueDate() != null ? request.issueDate() : LocalDate.now(attendanceClock);
         LocalDate dueDate = request.dueDate() != null ? request.dueDate() : issueDate.plusDays(15);
         if (dueDate.isBefore(issueDate)) {
             throw new BusinessRuleException("INVALID_INVOICE_DATES", "Due date cannot be earlier than issue date.");
@@ -201,6 +209,7 @@ public class BillingServiceImpl implements BillingService {
 
         Invoice saved = invoiceRepository.save(invoice);
         invoiceItemRepository.saveAll(builtItems);
+        financeIntegrationService.onInvoiceIssued(saved);
 
         helper.audit("INVOICE_CREATED", "INVOICE", saved.getId(), ipAddress);
 
@@ -251,6 +260,11 @@ public class BillingServiceImpl implements BillingService {
         PaymentStatus previous = invoice.getPaymentStatus();
         invoice.setPaymentStatus(target);
         Invoice saved = invoiceRepository.save(invoice);
+        if (target == PaymentStatus.VOID || target == PaymentStatus.CANCELLED) {
+            financeIntegrationService.onInvoiceVoidedOrDeleted(saved, "Invoice " + target.name().toLowerCase());
+        } else {
+            financeIntegrationService.onInvoiceIssued(saved);
+        }
         helper.audit("INVOICE_STATUS_UPDATED", "INVOICE", saved.getId(), ipAddress);
 
         if (previous == PaymentStatus.DRAFT && (target == PaymentStatus.ISSUED || target == PaymentStatus.UNPAID)) {
@@ -282,7 +296,8 @@ public class BillingServiceImpl implements BillingService {
             throw new BusinessRuleException("INVOICE_ID_REQUIRED", "Invoice ID is required to record a payment.");
         }
 
-        Invoice invoice = findInvoiceOrThrow(resolvedInvoiceId);
+        Invoice invoice = invoiceRepository.findLockedById(resolvedInvoiceId)
+                .orElseThrow(() -> new ResourceNotFoundException("Invoice not found."));
         if (invoice.getPaymentStatus() == PaymentStatus.DRAFT
                 || invoice.getPaymentStatus() == PaymentStatus.VOID
                 || invoice.getPaymentStatus() == PaymentStatus.CANCELLED) {
@@ -297,19 +312,41 @@ public class BillingServiceImpl implements BillingService {
         }
 
         BigDecimal paymentAmount = request.amount().setScale(2, RoundingMode.HALF_UP);
-        if (paymentAmount.compareTo(invoice.getBalanceDue()) > 0) {
+        BigDecimal pendingGatewayAmount = paymentRepository.sumPendingAmountByInvoiceId(invoice.getId());
+        BigDecimal availableBalance = invoice.getBalanceDue()
+                .subtract(pendingGatewayAmount != null ? pendingGatewayAmount : BigDecimal.ZERO)
+                .max(BigDecimal.ZERO);
+        if (paymentAmount.compareTo(availableBalance) > 0) {
             throw new BusinessRuleException(
                     "OVERPAYMENT_REJECTED",
-                    "Payment amount (" + paymentAmount + ") exceeds remaining balance due (" + invoice.getBalanceDue() + ")."
+                    pendingGatewayAmount != null && pendingGatewayAmount.compareTo(BigDecimal.ZERO) > 0
+                            ? "Payment amount (" + paymentAmount + ") exceeds available balance due (" + availableBalance + ") while a gateway payment (" + pendingGatewayAmount + ") is pending."
+                            : "Payment amount (" + paymentAmount + ") exceeds remaining balance due (" + invoice.getBalanceDue() + ")."
             );
         }
 
+        String normalizedRef = request.referenceNumber().trim();
+        String clientRefKey = invoice.getOrganization().getId() + ":" + normalizedRef.toUpperCase(Locale.ROOT);
+        paymentRepository.findByClientReferenceKey(clientRefKey).ifPresent(existing -> {
+            if (!"FAILED".equalsIgnoreCase(existing.getStatus())
+                    && !"REJECTED".equalsIgnoreCase(existing.getStatus())
+                    && !"CANCELLED".equalsIgnoreCase(existing.getStatus())) {
+                throw new BusinessRuleException(
+                        "DUPLICATE_PAYMENT_REFERENCE",
+                        "Payment reference " + normalizedRef + " is already recorded or awaiting verification."
+                );
+            }
+        });
+
         User actor = helper.getCurrentActorOrNull();
-        Instant paidAt = request.paidAt() != null ? request.paidAt() : Instant.now();
+        Instant now = attendanceClock.instant();
+        Instant paidAt = request.paidAt() != null ? request.paidAt() : now;
 
         Payment payment = new Payment();
         payment.setReceiptNumber(generateUniqueReceiptNumber());
-        payment.setReferenceNumber(request.referenceNumber().trim());
+        payment.setReferenceNumber(normalizedRef);
+        payment.setClientReferenceKey(clientRefKey);
+        payment.setIdempotencyKey(PaymentGatewayContext.getIdempotencyKey());
         payment.setInvoice(invoice);
         payment.setOrganization(invoice.getOrganization());
         payment.setPaidAt(paidAt);
@@ -317,11 +354,12 @@ public class BillingServiceImpl implements BillingService {
         payment.setCurrency(invoice.getCurrency());
         payment.setMethodLabel(request.paymentMethodLabel().trim());
         payment.setStatus("SETTLED");
-        payment.setReceiptIssuedAt(Instant.now());
+        payment.setReceiptIssuedAt(now);
         payment.setReceiptIssuedBy(actor != null ? actor.getFullName() : "Friendship Finance Desk");
         payment.setNotes(helper.trimToNull(request.notes()));
         Payment savedPayment = paymentRepository.save(payment);
         BigDecimal balanceDue = recalculateInvoiceSettlement(invoice);
+        financeIntegrationService.onClientPaymentSettled(savedPayment);
 
         helper.audit("PAYMENT_RECORDED", "PAYMENT", savedPayment.getId(), ipAddress);
 
@@ -349,7 +387,7 @@ public class BillingServiceImpl implements BillingService {
             PaymentVerificationRequest request,
             String ipAddress
     ) {
-        Payment payment = paymentRepository.findById(paymentId)
+        Payment payment = paymentRepository.findLockedById(paymentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Payment record not found."));
         if (!"PENDING_VERIFICATION".equalsIgnoreCase(payment.getStatus())) {
             throw new BusinessRuleException(
@@ -359,7 +397,10 @@ public class BillingServiceImpl implements BillingService {
         }
 
         String action = request.action().trim().toUpperCase();
-        Invoice invoice = payment.getInvoice();
+        Invoice invoice = payment.getInvoice() != null
+                ? invoiceRepository.findLockedById(payment.getInvoice().getId())
+                        .orElseThrow(() -> new ResourceNotFoundException("Invoice not found."))
+                : null;
         User actor = helper.getCurrentActorOrNull();
         String actorName = actor != null ? actor.getFullName() : "Friendship Finance Desk";
         String adminNote = helper.trimToNull(request.notes());
@@ -389,6 +430,7 @@ public class BillingServiceImpl implements BillingService {
             }
             Payment saved = paymentRepository.save(payment);
             BigDecimal balanceDue = invoice != null ? recalculateInvoiceSettlement(invoice) : BigDecimal.ZERO;
+            financeIntegrationService.onClientPaymentSettled(saved);
 
             helper.audit("PAYMENT_VERIFIED", "PAYMENT", saved.getId(), ipAddress);
             String targetLabel = invoice != null ? invoice.getInvoiceNumber() : "Direct / Advance Payment";
@@ -416,6 +458,7 @@ public class BillingServiceImpl implements BillingService {
 
         if ("REJECT".equals(action) || "REJECTED".equals(action)) {
             payment.setStatus("REJECTED");
+            payment.setClientReferenceKey(null);
             payment.setReceiptIssuedBy(actorName);
             if (adminNote != null) {
                 payment.setNotes(adminNote);
@@ -459,6 +502,10 @@ public class BillingServiceImpl implements BillingService {
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .setScale(2, RoundingMode.HALF_UP);
 
+        if (settledTotal.compareTo(invoice.getGrandTotal()) > 0) {
+            log.warn("Settled payment total {} exceeds grandTotal {} for invoice {} ({}); review for duplicate/overpayment refund.",
+                    settledTotal, invoice.getGrandTotal(), invoice.getInvoiceNumber(), invoice.getId());
+        }
         BigDecimal balanceDue = invoice.getGrandTotal().subtract(settledTotal).max(BigDecimal.ZERO)
                 .setScale(2, RoundingMode.HALF_UP);
 
@@ -588,7 +635,7 @@ public class BillingServiceImpl implements BillingService {
     @Override
     @Transactional
     public void deleteInvoice(Long id, String ipAddress) {
-        Invoice invoice = invoiceRepository.findById(id)
+        Invoice invoice = invoiceRepository.findLockedById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Invoice not found."));
         boolean hasRecordedPayments = (invoice.getPaidAmount() != null && invoice.getPaidAmount().compareTo(BigDecimal.ZERO) > 0)
                 || !paymentRepository.findByInvoiceIdOrderByPaidAtDescIdDesc(id).isEmpty();
@@ -598,6 +645,7 @@ public class BillingServiceImpl implements BillingService {
                     "Invoices with recorded payments cannot be deleted."
             );
         }
+        financeIntegrationService.onInvoiceVoidedOrDeleted(invoice, "Invoice deleted");
         invoiceRepository.delete(invoice);
         helper.audit("INVOICE_DELETED", "INVOICE", id, ipAddress);
     }

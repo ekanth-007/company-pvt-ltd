@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, BookOpen, Search } from 'lucide-react';
-import { Alert } from '@/components/feedback/Alert';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -58,17 +57,6 @@ export function CaseStudiesPage() {
         breadcrumbs={[{ label: 'Home', to: '/' }, { label: 'Case Studies' }]}
       />
 
-      <section aria-label="Illustrative sample templates notice" className="home-blueprint__container">
-        <Alert
-          variant="info"
-          title="Illustrative sample templates"
-          className="rounded-none border-[color:var(--bp-rule-dark)] bg-[color:var(--bp-whiteprint-alt)] text-[color:var(--bp-ink-dark)]"
-        >
-          Each case study below is a <strong>{SAMPLE_TEMPLATE_LABEL}</strong>. Target outcomes
-          describe measurement criteria rather than fabricated production statistics.
-        </Alert>
-      </section>
-
       <section
         aria-labelledby="case-studies-filter-heading"
         className="home-blueprint__container space-y-8"
@@ -94,6 +82,7 @@ export function CaseStudiesPage() {
                       key={category}
                       type="button"
                       size="sm"
+                      className="min-h-[44px] px-3.5"
                       variant={isSelected ? 'primary' : 'outline'}
                       aria-pressed={isSelected}
                       onClick={() => setSelectedCategory(category)}
@@ -130,7 +119,7 @@ export function CaseStudiesPage() {
             icon={BookOpen}
             title="No matching case study templates"
             description="Try clearing your search term or switching back to all practice areas."
-            className="rounded-none border-[color:var(--bp-rule-dark-strong)] bg-[color:var(--bp-whiteprint)]"
+            className="border-[color:var(--bp-rule-dark-strong)] bg-[color:var(--bp-whiteprint)]"
             action={
               <Button type="button" variant="outline" onClick={handleClearFilters}>
                 Clear filters

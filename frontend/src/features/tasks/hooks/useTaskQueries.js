@@ -7,9 +7,12 @@ import {
   DEFAULT_TASKS_PAGE_SIZE,
   deleteTask,
   getTaskById,
+  listReviewQueue,
   listTasks,
+  reviewTask,
   updateTask,
   updateTaskStatus,
+  uploadTaskAttachment,
 } from '@/features/tasks/services/tasksService';
 
 const baseTaskKeys = queryKeys.feature('tasks');
@@ -181,5 +184,42 @@ export function useDeleteTaskMutation(options = {}) {
       }
     },
     ...restOptions,
+  });
+}
+
+export function useTaskReviewQueue(params = {}, options = {}) {
+  return useQuery({
+    queryKey: ['tasks', 'review-queue', params],
+    queryFn: () => listReviewQueue(params),
+    ...options,
+  });
+}
+
+export function useReviewTaskMutation(options = {}) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: reviewTask,
+    onSuccess: async (_data, variables) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: taskQueryKeys.all }),
+        queryClient.invalidateQueries({ queryKey: ['tasks', 'review-queue'] }),
+        variables?.id
+          ? queryClient.invalidateQueries({ queryKey: taskQueryKeys.detail(variables.id) })
+          : Promise.resolve(),
+      ]);
+    },
+    ...options,
+  });
+}
+
+export function useUploadTaskAttachmentMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: uploadTaskAttachment,
+    onSuccess: async (_data, variables) => {
+      if (variables?.id) {
+        await queryClient.invalidateQueries({ queryKey: taskQueryKeys.detail(variables.id) });
+      }
+    },
   });
 }

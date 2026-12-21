@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { useQuery } from '@tanstack/react-query';
 import { Controller, useForm } from 'react-hook-form';
 import {
   ArrowLeft,
@@ -69,6 +70,8 @@ import {
   clientContactSchema,
   clientSchema,
 } from '@/features/clients/schemas/clientSchemas';
+import { useOptionalAuth } from '@/features/auth/hooks/useAuth';
+import { http } from '@/services/api/http';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatCurrencyDisplay, formatDate } from '@/lib/utils/formatters';
 
@@ -237,10 +240,34 @@ export function ClientDetailPage() {
       phone: '',
       jobTitle: '',
       department: '',
+      userId: '',
       isPrimary: false,
       notes: '',
     },
   });
+
+  const auth = useOptionalAuth();
+  const canReadUsers = React.useMemo(() => {
+    const user = auth?.user;
+    if (!user) return false;
+    const perms = Array.isArray(user.permissions) ? user.permissions : [];
+    const role = String(user.role || '').toUpperCase();
+    return perms.includes('*') || perms.includes('users:read') || ['SUPER_ADMIN', 'ADMIN'].includes(role);
+  }, [auth?.user]);
+
+  const clientUsersQuery = useQuery({
+    queryKey: ['clients', 'portal-users-selection'],
+    queryFn: async () => {
+      try {
+        const { data } = await http.get('/admin/users', { params: { role: 'CLIENT', page: 1, pageSize: 100 } });
+        return Array.isArray(data?.items) ? data.items : [];
+      } catch {
+        return [];
+      }
+    },
+    enabled: Boolean(addContactOpen && canReadUsers),
+  });
+  const clientUserOptions = clientUsersQuery.data || [];
 
   const onUpdateClient = async (values) => {
     try {
@@ -267,7 +294,11 @@ export function ClientDetailPage() {
 
   const onAddContact = async (values) => {
     try {
-      await addContactMutation.mutateAsync({ clientId: id, payload: values });
+      const payload = {
+        ...values,
+        userId: values.userId ? Number(values.userId) : undefined,
+      };
+      await addContactMutation.mutateAsync({ clientId: id, payload });
       toast({
         title: 'Contact added',
         description: `${values.fullName} added to ${client?.name || 'client'}.`,
@@ -567,6 +598,41 @@ export function ClientDetailPage() {
                     className="space-y-4"
                   >
                     <div className="grid gap-3 sm:grid-cols-2">
+                      {clientUserOptions.length > 0 ? (
+                        <div className="sm:col-span-2">
+                          <FormField
+                            id="contact-user-id"
+                            label="Link Client Portal User (Optional)"
+                            error={contactForm.formState.errors.userId?.message}
+                          >
+                            <select
+                              id="contact-user-id"
+                              className="flex h-10 w-full rounded-md border border-surface-border bg-surface-white px-3 py-2 text-sm text-ink-primary"
+                              value={contactForm.watch('userId') || ''}
+                              onChange={(e) => {
+                                const selectedId = e.target.value;
+                                contactForm.setValue('userId', selectedId);
+                                const picked = clientUserOptions.find((u) => String(u.id) === selectedId);
+                                if (picked) {
+                                  if (!contactForm.getValues('fullName')) {
+                                    contactForm.setValue('fullName', picked.name || picked.fullName || '');
+                                  }
+                                  if (!contactForm.getValues('email')) {
+                                    contactForm.setValue('email', picked.email || '');
+                                  }
+                                }
+                              }}
+                            >
+                              <option value="">None (match automatically by email)</option>
+                              {clientUserOptions.map((u) => (
+                                <option key={u.id} value={String(u.id)}>
+                                  {u.name || u.fullName} ({u.email})
+                                </option>
+                              ))}
+                            </select>
+                          </FormField>
+                        </div>
+                      ) : null}
                       <FormField
                         id="contact-full-name"
                         label="Full Name"

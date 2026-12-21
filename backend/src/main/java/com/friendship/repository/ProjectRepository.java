@@ -17,6 +17,8 @@ public interface ProjectRepository extends JpaRepository<Project, Long>, JpaSpec
 
     List<Project> findByOrganizationIdAndDeletedAtIsNullOrderByUpdatedAtDesc(Long organizationId);
 
+    List<Project> findByOrganizationId(Long organizationId);
+
     @Query("""
             SELECT DISTINCT p FROM Project p
             LEFT JOIN ProjectMember pm ON pm.project.id = p.id

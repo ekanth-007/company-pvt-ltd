@@ -206,6 +206,19 @@ export function OpportunityDetailPage() {
             </p>
           ) : null}
         </div>
+        <Button asChild size="sm" variant="primary">
+          <Link
+            to={`/admin/sales/quotations/new?opportunityId=${encodeURIComponent(opportunity.id)}${
+              opportunity.organizationId ? `&organizationId=${encodeURIComponent(opportunity.organizationId)}` : ''
+            }${opportunity.organizationName ? `&clientName=${encodeURIComponent(opportunity.organizationName)}` : ''}${
+              opportunity.title ? `&title=${encodeURIComponent(opportunity.title)}` : ''
+            }${opportunity.contactName ? `&contactName=${encodeURIComponent(opportunity.contactName)}` : ''}${
+              opportunity.contactEmail ? `&contactEmail=${encodeURIComponent(opportunity.contactEmail)}` : ''
+            }`}
+          >
+            Create Quotation
+          </Link>
+        </Button>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

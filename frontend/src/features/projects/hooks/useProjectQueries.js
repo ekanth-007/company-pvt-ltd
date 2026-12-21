@@ -11,8 +11,10 @@ import {
   listProjectMilestones,
   listProjects,
   registerDocumentMetadata,
+  toggleDocumentVisibility,
   updateProject,
   updateProjectMilestone,
+  uploadDocumentFile,
 } from '@/features/projects/services/projectsService';
 import { queryKeys } from '@/lib/constants/queryKeys';
 
@@ -173,17 +175,19 @@ export function useUpdateMilestoneMutation() {
 export function useRegisterDocumentMetadataMutation() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (payload) => registerDocumentMetadata(payload),
+    mutationFn: (payload) =>
+      payload instanceof FormData ? uploadDocumentFile(payload) : registerDocumentMetadata(payload),
     onSuccess: async (_data, variables) => {
       const invalidations = [
         queryClient.invalidateQueries({ queryKey: PROJECTS_QUERY_KEYS.documents.all }),
         queryClient.invalidateQueries({ queryKey: PROJECTS_QUERY_KEYS.projectDocuments.all }),
         queryClient.invalidateQueries({ queryKey: PROJECTS_QUERY_KEYS.activity.all }),
       ];
-      if (variables?.projectId) {
+      const projectId = variables instanceof FormData ? variables.get('projectId') : variables?.projectId;
+      if (projectId) {
         invalidations.push(
           queryClient.invalidateQueries({
-            queryKey: PROJECTS_QUERY_KEYS.projects.detail(variables.projectId),
+            queryKey: PROJECTS_QUERY_KEYS.projects.detail(projectId),
           })
         );
       }
@@ -210,7 +214,21 @@ export function useDeleteDocumentMutation() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: PROJECTS_QUERY_KEYS.documents.all }),
         queryClient.invalidateQueries({ queryKey: PROJECTS_QUERY_KEYS.projectDocuments.all }),
-        queryClient.invalidateQueries({ queryKey: PROJECTS_QUERY_KEYS.projects.all }),
+        queryClient.invalidateQueries({ queryKey: PROJECTS_QUERY_KEYS.activity.all }),
+      ]);
+    },
+  });
+}
+
+export function useToggleDocumentVisibilityMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, visibilityScope }) => toggleDocumentVisibility(id, visibilityScope),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: PROJECTS_QUERY_KEYS.documents.all }),
+        queryClient.invalidateQueries({ queryKey: PROJECTS_QUERY_KEYS.projectDocuments.all }),
+        queryClient.invalidateQueries({ queryKey: PROJECTS_QUERY_KEYS.activity.all }),
       ]);
     },
   });

@@ -44,6 +44,8 @@ export function LeadDetailPage() {
   const { toast } = useToast();
   useDocumentTitle('Lead Detail');
 
+  const [alsoCreateOpportunity, setAlsoCreateOpportunity] = React.useState(false);
+
   const detailQuery = useLeadDetail(id);
   const item = detailQuery.data?.item;
   const capabilities = detailQuery.data?.capabilities || {};
@@ -114,13 +116,18 @@ export function LeadDetailPage() {
     try {
       const result = await convertMutation.mutateAsync({
         id,
-        options: { canConvert: capabilities.canConvert },
+        options: {
+          canConvert: capabilities.canConvert,
+          payload: alsoCreateOpportunity ? { createOpportunity: true } : {},
+        },
       });
       toast({
         title: 'Lead converted',
-        description: result?.contact?.fullName
-          ? `Converted to contact ${result.contact.fullName}.`
-          : 'Lead converted successfully.',
+        description: result?.opportunity?.title
+          ? `Converted to contact and opportunity (${result.opportunity.title}).`
+          : result?.contact?.fullName
+            ? `Converted to contact ${result.contact.fullName}.`
+            : 'Lead converted successfully.',
         variant: 'success',
       });
     } catch (err) {
@@ -172,24 +179,36 @@ export function LeadDetailPage() {
         </Button>
 
         {item.status !== 'CONVERTED' ? (
-          <Button
-            variant="primary"
-            size="sm"
-            disabled={!canConvert || convertMutation.isPending}
-            onClick={handleConvertLead}
-          >
-            {convertMutation.isPending ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                <span>Converting...</span>
-              </>
-            ) : (
-              <>
-                <ArrowRightCircle className="h-4 w-4" aria-hidden="true" />
-                <span>Convert Lead</span>
-              </>
-            )}
-          </Button>
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-ink-primary">
+              <input
+                type="checkbox"
+                checked={alsoCreateOpportunity}
+                onChange={(e) => setAlsoCreateOpportunity(e.target.checked)}
+                disabled={!canConvert || convertMutation.isPending}
+                className="h-4 w-4 rounded border-surface-border text-brand-blue"
+              />
+              <span>Also create Opportunity</span>
+            </label>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={!canConvert || convertMutation.isPending}
+              onClick={handleConvertLead}
+            >
+              {convertMutation.isPending ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  <span>Converting...</span>
+                </>
+              ) : (
+                <>
+                  <ArrowRightCircle className="h-4 w-4" aria-hidden="true" />
+                  <span>Convert Lead</span>
+                </>
+              )}
+            </Button>
+          </div>
         ) : (
           <Badge variant="success">Converted</Badge>
         )}

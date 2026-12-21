@@ -30,7 +30,7 @@ public class ApprovalController {
     private final ClientPortalService clientPortalService;
 
     @GetMapping
-    @PreAuthorize("hasAnyAuthority('*', 'projects:read')")
+    @PreAuthorize("hasAnyAuthority('*', 'admin:access') and hasAnyAuthority('*', 'projects:read')")
     @Operation(summary = "List deliverable approval requests across projects or organizations")
     public ResponseEntity<PagedResponse<ClientApprovalDto>> listApprovals(
             @RequestParam(required = false) Long projectId,

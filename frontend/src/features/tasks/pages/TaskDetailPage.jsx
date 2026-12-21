@@ -27,6 +27,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/Input';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Textarea } from '@/components/ui/Textarea';
+import { openAuthenticatedDownload } from '@/services/api/download';
 import { TaskFormDialog } from '@/features/tasks/components/TaskFormDialog';
 import {
   COMMENT_VISIBILITIES,
@@ -41,8 +42,10 @@ import {
 } from '@/features/tasks/constants/taskVocabulary';
 import {
   useAddTaskCommentMutation,
+  useReviewTaskMutation,
   useTaskDetail,
   useUpdateTaskStatusMutation,
+  useUploadTaskAttachmentMutation,
 } from '@/features/tasks/hooks/useTaskQueries';
 import {
   taskCommentDefaultValues,
@@ -192,6 +195,9 @@ export function TaskDetailPage() {
 
   const watchedStatus = statusForm.watch('status');
   const watchedCommentVisibility = commentForm.watch('visibility');
+  const [reviewFeedbackText, setReviewFeedbackText] = React.useState('');
+  const reviewMutation = useReviewTaskMutation();
+  const attachmentMutation = useUploadTaskAttachmentMutation();
 
   const statusMutation = useUpdateTaskStatusMutation({
     onSuccess: (result) => {
@@ -474,13 +480,84 @@ export function TaskDetailPage() {
       <div className="grid gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <CardHeader>
-            <CardTitle className="text-base">Description</CardTitle>
-            <CardDescription>Task scope and acceptance context.</CardDescription>
+            <CardTitle className="text-base">Description &amp; Progress ({task.progressPercent ?? 0}%)</CardTitle>
+            <CardDescription>Task scope, attachments, and review decisions.</CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-4">
+            <div className="h-2 w-full overflow-hidden rounded-full bg-surface-border">
+              <div
+                className="h-full rounded-full bg-brand-teal"
+                style={{ width: `${Math.min(100, Math.max(0, Number(task.progressPercent) || 0))}%` }}
+              />
+            </div>
             <p className="whitespace-pre-line text-sm leading-relaxed text-ink-primary">
               {task.description || 'No description provided for this task.'}
             </p>
+            {task.reviewFeedback && (
+              <Alert variant={task.status === 'REJECTED' ? 'error' : 'info'} title="Latest Review Feedback">
+                {task.reviewFeedback}
+              </Alert>
+            )}
+            <div className="space-y-2 border-t border-surface-border pt-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-xs font-semibold font-mono uppercase text-ink-muted">
+                  Attachments ({(task.attachments || []).length})
+                </h4>
+                {capabilities.canEdit && (
+                  <Input
+                    type="file"
+                    aria-label="Upload task attachment"
+                    className="max-w-xs text-xs"
+                    disabled={attachmentMutation.isPending}
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      try {
+                        await attachmentMutation.mutateAsync({ id: task.id, file });
+                        toast({ title: 'Attachment uploaded', variant: 'success' });
+                      } catch (err) {
+                        toast({ title: 'Upload failed', description: err?.message, variant: 'error' });
+                      }
+                      e.target.value = '';
+                    }}
+                  />
+                )}
+              </div>
+              {(task.attachments || []).length > 0 && (
+                <ul className="space-y-1.5 text-xs">
+                  {task.attachments.map((att) => (
+                    <li key={att.id} className="flex items-center justify-between rounded border border-surface-border px-2.5 py-1.5">
+                      <span>{att.fileName} ({att.attachmentType})</span>
+                      {att.downloadUrl && (
+                        <button
+                          type="button"
+                          onClick={() => openAuthenticatedDownload(att.downloadUrl, att.fileName)}
+                          className="font-medium text-brand-blue hover:underline"
+                        >
+                          Download
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            {(task.reviews || []).length > 0 && (
+              <div className="space-y-2 border-t border-surface-border pt-3">
+                <h4 className="text-xs font-semibold font-mono uppercase text-ink-muted">
+                  Review Log ({task.reviews.length})
+                </h4>
+                <ul className="space-y-1.5 text-xs">
+                  {task.reviews.map((rev) => (
+                    <li key={rev.id} className="rounded border border-surface-border bg-surface-subtle p-2">
+                      <span className="font-semibold">{rev.decision}</span> by {rev.reviewerName || 'Manager'} &bull;{' '}
+                      {formatTaskDateTime(rev.createdAt)}
+                      {rev.feedback && <p className="mt-1 text-ink-secondary">{rev.feedback}</p>}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </CardContent>
         </Card>
 
@@ -565,6 +642,63 @@ export function TaskDetailPage() {
                 )}
               </Button>
             </form>
+
+            {capabilities.canEdit && (
+              <div className="mt-4 space-y-2 border-t border-surface-border pt-4">
+                <h4 className="text-xs font-semibold font-mono uppercase text-ink-muted">
+                  Manager Review Decision
+                </h4>
+                <Textarea
+                  rows={2}
+                  value={reviewFeedbackText}
+                  onChange={(e) => setReviewFeedbackText(e.target.value)}
+                  placeholder="Approval notes or rejection feedback..."
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={reviewMutation.isPending}
+                    onClick={async () => {
+                      try {
+                        await reviewMutation.mutateAsync({
+                          id: task.id,
+                          decision: 'APPROVED',
+                          feedback: reviewFeedbackText,
+                        });
+                        setReviewFeedbackText('');
+                        toast({ title: 'Task approved & completed', variant: 'success' });
+                      } catch (err) {
+                        toast({ title: 'Review failed', description: err?.message, variant: 'error' });
+                      }
+                    }}
+                  >
+                    Approve Work
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={reviewMutation.isPending}
+                    onClick={async () => {
+                      try {
+                        await reviewMutation.mutateAsync({
+                          id: task.id,
+                          decision: 'REJECTED',
+                          feedback: reviewFeedbackText,
+                        });
+                        setReviewFeedbackText('');
+                        toast({ title: 'Task rejected with feedback', variant: 'info' });
+                      } catch (err) {
+                        toast({ title: 'Rejection failed', description: err?.message, variant: 'error' });
+                      }
+                    }}
+                  >
+                    Reject / Revise
+                  </Button>
+                </div>
+              </div>
+            )}
           </CardContent>
         </Card>
       </div>

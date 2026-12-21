@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/lib/constants/queryKeys';
+import { CRM_QUERY_KEYS } from '@/features/crm/hooks/useCrmQueries';
 import {
   createOpportunity,
   deleteOpportunity,
@@ -50,7 +51,11 @@ export function useCreateOpportunityMutation(options = {}) {
   return useMutation({
     mutationFn: createOpportunity,
     onSuccess: async (data, variables, context) => {
-      await queryClient.invalidateQueries({ queryKey: opportunityQueryKeys.all });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: opportunityQueryKeys.all }),
+        queryClient.invalidateQueries({ queryKey: CRM_QUERY_KEYS.overview.all }),
+        queryClient.invalidateQueries({ queryKey: CRM_QUERY_KEYS.organizations.all }),
+      ]);
       if (onSuccess) {
         await onSuccess(data, variables, context);
       }
@@ -71,6 +76,8 @@ export function useUpdateOpportunityStageMutation(options = {}) {
     onSuccess: async (data, variables, context) => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: opportunityQueryKeys.lists() }),
+        queryClient.invalidateQueries({ queryKey: CRM_QUERY_KEYS.overview.all }),
+        queryClient.invalidateQueries({ queryKey: CRM_QUERY_KEYS.organizations.all }),
         variables?.id
           ? queryClient.invalidateQueries({ queryKey: opportunityQueryKeys.detail(variables.id) })
           : Promise.resolve(),
@@ -90,7 +97,11 @@ export function useDeleteOpportunityMutation(options = {}) {
   return useMutation({
     mutationFn: (id) => deleteOpportunity(id),
     onSuccess: async (data, variables, context) => {
-      await queryClient.invalidateQueries({ queryKey: opportunityQueryKeys.all });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: opportunityQueryKeys.all }),
+        queryClient.invalidateQueries({ queryKey: CRM_QUERY_KEYS.overview.all }),
+        queryClient.invalidateQueries({ queryKey: CRM_QUERY_KEYS.organizations.all }),
+      ]);
       if (onSuccess) {
         await onSuccess(data, variables, context);
       }

@@ -37,6 +37,84 @@ const KPI_CAPABILITY_DEFINITIONS = Object.freeze([
     to: '/admin/projects',
   },
   {
+    key: 'pendingProjectRequests',
+    aliases: ['pendingProjectRequests'],
+    defaultLabel: 'Pending Project Requests',
+    to: '/admin/project-requests',
+  },
+  {
+    key: 'totalProjects',
+    aliases: ['totalProjects'],
+    defaultLabel: 'Total Projects',
+    to: '/admin/projects',
+  },
+  {
+    key: 'completedProjects',
+    aliases: ['completedProjects'],
+    defaultLabel: 'Completed Projects',
+    to: '/admin/projects',
+  },
+  {
+    key: 'totalTasks',
+    aliases: ['totalTasks'],
+    defaultLabel: 'Total Tasks',
+    to: '/admin/tasks',
+  },
+  {
+    key: 'pendingTasks',
+    aliases: ['pendingTasks'],
+    defaultLabel: 'Pending Tasks',
+    to: '/admin/tasks',
+  },
+  {
+    key: 'tasksUnderReview',
+    aliases: ['tasksUnderReview'],
+    defaultLabel: 'Tasks Under Review',
+    to: '/admin/tasks',
+  },
+  {
+    key: 'overdueTasks',
+    aliases: ['overdueTasks'],
+    defaultLabel: 'Overdue & Blocked Tasks',
+    to: '/admin/tasks',
+  },
+  {
+    key: 'completedTasks',
+    aliases: ['completedTasks'],
+    defaultLabel: 'Completed Tasks',
+    to: '/admin/tasks',
+  },
+  {
+    key: 'totalEmployees',
+    aliases: ['totalEmployees'],
+    defaultLabel: 'Active Staff & Employees',
+    to: '/admin/team',
+  },
+  {
+    key: 'totalClients',
+    aliases: ['totalClients'],
+    defaultLabel: 'Total Clients',
+    to: '/admin/clients',
+  },
+  {
+    key: 'totalRevenue',
+    aliases: ['totalRevenue'],
+    defaultLabel: 'Total Revenue',
+    to: '/admin/finance',
+  },
+  {
+    key: 'pendingPayments',
+    aliases: ['pendingPayments'],
+    defaultLabel: 'Pending Payments',
+    to: '/admin/finance/invoices',
+  },
+  {
+    key: 'totalExpenses',
+    aliases: ['totalExpenses'],
+    defaultLabel: 'Total Expenses',
+    to: '/admin/finance/expenses',
+  },
+  {
     key: 'supportWorkload',
     aliases: ['supportWorkload', 'support'],
     defaultLabel: 'Support Workload',
@@ -45,10 +123,10 @@ const KPI_CAPABILITY_DEFINITIONS = Object.freeze([
 ]);
 
 const TREND_SERIES_DEFINITIONS = Object.freeze([
-  { key: 'enquiries', label: 'Enquiries', color: '#1769AA' },
-  { key: 'leads', label: 'Leads', color: '#18B6D9' },
-  { key: 'opportunities', label: 'Opportunities', color: '#16A6A0' },
-  { key: 'projects', label: 'Active Projects', color: '#123B63' },
+  { key: 'enquiries', label: 'Enquiries', color: '#536414' },
+  { key: 'leads', label: 'Leads', color: '#39742D' },
+  { key: 'opportunities', label: 'Opportunities', color: '#8C9E22' },
+  { key: 'projects', label: 'Active Projects', color: '#29311A' },
 ]);
 
 /**

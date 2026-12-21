@@ -13,4 +13,6 @@ public interface DocumentRecordRepository extends JpaRepository<DocumentRecord, 
     List<DocumentRecord> findByProjectIdAndVisibilityScopeOrderByCreatedAtDesc(Long projectId, VisibilityScope scope);
 
     List<DocumentRecord> findByOrganizationIdAndVisibilityScopeOrderByCreatedAtDesc(Long organizationId, VisibilityScope scope);
+
+    List<DocumentRecord> findByProjectRequestIdOrderByCreatedAtDesc(Long projectRequestId);
 }

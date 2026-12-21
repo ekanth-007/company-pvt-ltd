@@ -40,7 +40,9 @@ public final class EmployeeResponses {
             LocalDate date,
             Instant checkInAt,
             Instant checkOutAt,
-            String status
+            String status,
+            Long workingMinutes,
+            String workingDurationLabel
     ) {
     }
 

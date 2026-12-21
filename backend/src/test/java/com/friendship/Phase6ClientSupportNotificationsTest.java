@@ -14,13 +14,16 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.friendship.entity.ClientContact;
 import com.friendship.entity.Invoice;
 import com.friendship.entity.InvoiceItem;
+import com.friendship.entity.NotificationSetting;
 import com.friendship.entity.Organization;
 import com.friendship.entity.Payment;
 import com.friendship.entity.Quotation;
 import com.friendship.entity.Role;
 import com.friendship.entity.User;
+import com.friendship.enums.NotificationSeverity;
 import com.friendship.enums.OrganizationStatus;
 import com.friendship.enums.PaymentStatus;
+import com.friendship.enums.PortalScope;
 import com.friendship.enums.QuotationStatus;
 import com.friendship.enums.RoleCode;
 import com.friendship.enums.UserStatus;
@@ -36,6 +39,7 @@ import com.friendship.repository.InvoiceRepository;
 import com.friendship.repository.LeaveRequestRepository;
 import com.friendship.repository.MilestoneRepository;
 import com.friendship.repository.NotificationRepository;
+import com.friendship.repository.NotificationSettingRepository;
 import com.friendship.repository.OrganizationRepository;
 import com.friendship.repository.PaymentRepository;
 import com.friendship.repository.ProjectActivityRepository;
@@ -52,6 +56,7 @@ import com.friendship.repository.TaskRepository;
 import com.friendship.repository.TicketMessageRepository;
 import com.friendship.repository.UserRepository;
 import com.friendship.security.AuthRateLimitFilter;
+import com.friendship.service.NotificationService;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -97,6 +102,12 @@ class Phase6ClientSupportNotificationsTest {
 
     @Autowired
     private NotificationRepository notificationRepository;
+
+    @Autowired
+    private NotificationSettingRepository notificationSettingRepository;
+
+    @Autowired
+    private NotificationService notificationService;
 
     @Autowired
     private TicketMessageRepository ticketMessageRepository;
@@ -467,6 +478,11 @@ class Phase6ClientSupportNotificationsTest {
                 .andExpect(jsonPath("$.item.messages.length()").value(3));
 
         // Client A notifications: 2 unread (staff client-reply + status change), NOT internal note
+        mockMvc.perform(get("/api/client/notifications/unread-count")
+                        .header("Authorization", "Bearer " + clientAToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.unreadCount").value(2));
+
         MvcResult notifListRes = mockMvc.perform(get("/api/client/notifications")
                         .header("Authorization", "Bearer " + clientAToken))
                 .andExpect(status().isOk())
@@ -519,6 +535,11 @@ class Phase6ClientSupportNotificationsTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.updated").value(1));
 
+        mockMvc.perform(get("/api/client/notifications/unread-count")
+                        .header("Authorization", "Bearer " + clientAToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.unreadCount").value(0));
+
         // Client profile update
         mockMvc.perform(put("/api/client/profile")
                         .header("Authorization", "Bearer " + clientAToken)
@@ -531,6 +552,248 @@ class Phase6ClientSupportNotificationsTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.contactName").value("Clara Menon"))
                 .andExpect(jsonPath("$.preferences.notifySupportReplies").value(false));
+    }
+
+    @Test
+    void shouldAllowAdminToRequestRemainingPaymentAndClientToViewAdvanceAndPayRemaining() throws Exception {
+        User admin = createUser("Finance Admin", "finadmin.phase6@friendship.test", "StrongPass@123", RoleCode.SUPER_ADMIN);
+        User clientUser = createUser("Rhea Client", "rhea.phase6@portal.test", "StrongPass@123", RoleCode.CLIENT);
+
+        Organization org = createOrganization("Portal Client Org", "rhea@portal.test");
+        linkClientContact(org, clientUser, true);
+
+        String adminToken = signIn("finadmin.phase6@friendship.test", "StrongPass@123");
+        String clientToken = signIn("rhea.phase6@portal.test", "StrongPass@123");
+
+        // Create project with 50,000 budget and record 25,000 advance payment
+        MvcResult projRes = mockMvc.perform(post("/api/projects")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "name", "Portal Demo Website",
+                                "organizationId", org.getId(),
+                                "ownerId", admin.getId(),
+                                "status", "ACTIVE",
+                                "budgetAmount", 50000,
+                                "currency", "INR"
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        Long projectId = objectMapper.readTree(projRes.getResponse().getContentAsString())
+                .path("item").path("id").asLong();
+
+        Payment advance = new Payment();
+        advance.setOrganization(org);
+        advance.setProject(projectRepository.findById(projectId).orElseThrow());
+        advance.setReceiptNumber("RCPT-ADV-6001");
+        advance.setReferenceNumber("UPI-ADV-6001");
+        advance.setPaidAt(Instant.now());
+        advance.setAmount(new BigDecimal("25000.00"));
+        advance.setCurrency("INR");
+        advance.setMethodLabel("UPI");
+        advance.setStatus("SETTLED");
+        paymentRepository.save(advance);
+
+        // Admin requests remaining payment and optionally issues an invoice for the remaining balance
+        mockMvc.perform(post("/api/projects/" + projectId + "/request-payment")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "note", "Please clear the remaining 50% balance.",
+                                "issueInvoice", true
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.budgetAmount").value(50000.00))
+                .andExpect(jsonPath("$.advancePaidAmount").value(25000.00))
+                .andExpect(jsonPath("$.remainingAmount").value(25000.00))
+                .andExpect(jsonPath("$.invoiceNumber").isNotEmpty());
+
+        // Client notifications contain the remaining payment request pointing to project billing
+        MvcResult notifRes = mockMvc.perform(get("/api/notifications")
+                        .header("Authorization", "Bearer " + clientToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        String notifBody = notifRes.getResponse().getContentAsString();
+        assertThat(notifBody).contains("Remaining payment due — Portal Demo Website");
+        assertThat(notifBody).contains("/client/billing?tab=invoices&projectId=" + projectId);
+
+        // Client invoices endpoint exposes projectBalances with advancePaid=25,000 and remaining=25,000
+        mockMvc.perform(get("/api/client/invoices")
+                        .header("Authorization", "Bearer " + clientToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.projectBalances.length()").value(1))
+                .andExpect(jsonPath("$.projectBalances[0].projectName").value("Portal Demo Website"))
+                .andExpect(jsonPath("$.projectBalances[0].budgetAmount").value(50000.00))
+                .andExpect(jsonPath("$.projectBalances[0].advancePaidAmount").value(25000.00))
+                .andExpect(jsonPath("$.projectBalances[0].remainingAmount").value(25000.00))
+                .andExpect(jsonPath("$.payments[0].projectName").value("Portal Demo Website"));
+
+        // Client submits remaining 25,000 payment reference directly against the project
+        mockMvc.perform(post("/api/client/payments")
+                        .header("Authorization", "Bearer " + clientToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "projectId", projectId,
+                                "amount", 25000.00,
+                                "paymentMethodLabel", "UPI",
+                                "referenceNumber", "UTR-REM-6002",
+                                "notes", "Remaining 50% balance"
+                        ))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.item.projectId").value(projectId))
+                .andExpect(jsonPath("$.item.status").value("PENDING_VERIFICATION"));
+    }
+
+    @Test
+    void shouldEnforceNotificationPoliciesEscalationsClientAlertsAndJwtSecurity() throws Exception {
+        User admin = createUser("Policy Admin", "policy.admin@friendship.test", "StrongPass@123", RoleCode.ADMIN);
+        User clientUser = createUser("Policy Client", "policy.client@acme.test", "StrongPass@123", RoleCode.CLIENT);
+        User inactiveUser = createUser("Inactive User", "inactive@acme.test", "StrongPass@123", RoleCode.EMPLOYEE);
+        inactiveUser.setStatus(UserStatus.INACTIVE);
+        userRepository.save(inactiveUser);
+
+        Organization org = createOrganization("Policy Acme", "policy@acme.test");
+        linkClientContact(org, clientUser, true);
+
+        String adminToken = signIn("policy.admin@friendship.test", "StrongPass@123");
+        String clientToken = signIn("policy.client@acme.test", "StrongPass@123");
+
+        try {
+            // 1. JWT authentication & authorization checks
+            mockMvc.perform(get("/api/notifications")).andExpect(status().isUnauthorized());
+            mockMvc.perform(get("/api/notifications/unread-count")).andExpect(status().isUnauthorized());
+            mockMvc.perform(put("/api/settings/notifications")
+                            .header("Authorization", "Bearer " + clientToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"digestFrequency\":\"DAILY\"}"))
+                    .andExpect(status().isForbidden());
+
+            // 2. Notification policy ENABLED: all severities & event categories work
+            mockMvc.perform(put("/api/settings/notifications")
+                            .header("Authorization", "Bearer " + adminToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "digestFrequency", "DAILY",
+                                    "enableEmailNotifications", true,
+                                    "enableInAppNotifications", true,
+                                    "notifyOnNewEnquiry", true,
+                                    "notifyOnQuotationApproval", true,
+                                    "notifyOnSupportEscalation", true,
+                                    "notifyOnInvoiceOverdue", true
+                            ))))
+                    .andExpect(status().isOk());
+
+            for (NotificationSeverity sev : NotificationSeverity.values()) {
+                notificationService.notifyUser(
+                        admin,
+                        PortalScope.ADMIN,
+                        "Support ticket escalation [" + sev.name() + "]",
+                        "Severity verification",
+                        "SUPPORT",
+                        sev,
+                        "SUPPORT_TICKET",
+                        101L,
+                        "/admin/support/101",
+                        "Open"
+                );
+            }
+            mockMvc.perform(get("/api/notifications")
+                            .header("Authorization", "Bearer " + adminToken)
+                            .param("scope", "ADMIN"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.unreadCount").value(4));
+
+            // 3. Support escalation policy DISABLED: CRITICAL & WARNING SUPPORT admin alerts suppressed, INFO still delivered
+            mockMvc.perform(put("/api/settings/notifications")
+                            .header("Authorization", "Bearer " + adminToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "digestFrequency", "DAILY",
+                                    "enableInAppNotifications", true,
+                                    "notifyOnSupportEscalation", false,
+                                    "notifyOnNewEnquiry", false
+                            ))))
+                    .andExpect(status().isOk());
+
+            notificationRepository.deleteAll();
+            notificationService.notifyUser(admin, PortalScope.ADMIN, "Critical outage", "Critical", "SUPPORT", NotificationSeverity.CRITICAL, "SUPPORT_TICKET", 1L, "/admin/support/1", "Open");
+            notificationService.notifyUser(admin, PortalScope.ADMIN, "Warning spike", "Warning", "SUPPORT", NotificationSeverity.WARNING, "SUPPORT_TICKET", 2L, "/admin/support/2", "Open");
+            notificationService.notifyUser(admin, PortalScope.ADMIN, "New enquiry", "Lead", "ENQUIRY", NotificationSeverity.INFO, "ENQUIRY", 3L, "/admin/crm/enquiries", "View");
+            notificationService.notifyUser(admin, PortalScope.ADMIN, "Routine support update", "Info", "SUPPORT", NotificationSeverity.INFO, "SUPPORT_TICKET", 4L, "/admin/support/4", "Open");
+
+            mockMvc.perform(get("/api/notifications")
+                            .header("Authorization", "Bearer " + adminToken)
+                            .param("scope", "ADMIN"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.unreadCount").value(1))
+                    .andExpect(jsonPath("$.items[0].title").value("Routine support update"));
+
+            // 4. Organization client notifications & support ticket metadata updates still reach Client Portal
+            MvcResult ticketRes = mockMvc.perform(post("/api/client/support")
+                            .header("Authorization", "Bearer " + clientToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "subject", "Notification metadata verification ticket",
+                                    "priority", "MEDIUM",
+                                    "description", "Verifying metadata updates trigger client notifications."
+                            ))))
+                    .andExpect(status().isCreated())
+                    .andReturn();
+            Long ticketId = objectMapper.readTree(ticketRes.getResponse().getContentAsString())
+                    .path("item").path("id").asLong();
+
+            mockMvc.perform(patch("/api/support/" + ticketId)
+                            .header("Authorization", "Bearer " + adminToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "status", "RESOLVED",
+                                    "priority", "URGENT"
+                            ))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.item.status").value("RESOLVED"))
+                    .andExpect(jsonPath("$.item.priority").value("URGENT"));
+
+            mockMvc.perform(get("/api/notifications")
+                            .header("Authorization", "Bearer " + clientToken)
+                            .param("scope", "CLIENT"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.unreadCount").value(1))
+                    .andExpect(jsonPath("$.items[0].category").value("SUPPORT"));
+
+            // 5. Global in-app notifications DISABLED: suppresses new alerts cleanly
+            mockMvc.perform(put("/api/settings/notifications")
+                            .header("Authorization", "Bearer " + adminToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "digestFrequency", "DAILY",
+                                    "enableInAppNotifications", false
+                            ))))
+                    .andExpect(status().isOk());
+
+            notificationService.notifyOrganizationClients(org.getId(), "Should be suppressed", "Policy off", "BILLING", NotificationSeverity.INFO, "INVOICE", 1L, "/client/billing", "Pay");
+            mockMvc.perform(get("/api/notifications/unread-count")
+                            .header("Authorization", "Bearer " + clientToken)
+                            .param("scope", "CLIENT"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.unreadCount").value(1));
+
+            // 6. Failure & null-safety handling: null/inactive recipients and missing notification id
+            notificationService.notifyUser(null, PortalScope.ADMIN, null, "Ignored", null, null, null, null, null, null);
+            notificationService.notifyUser(inactiveUser, PortalScope.EMPLOYEE, "Ignored", "Inactive", "TASK", NotificationSeverity.INFO, "TASK", 1L, "/employee/tasks", "View");
+            mockMvc.perform(patch("/api/notifications/999999/read")
+                            .header("Authorization", "Bearer " + adminToken))
+                    .andExpect(status().isNotFound());
+        } finally {
+            NotificationSetting restored = notificationSettingRepository.findById(1L).orElseGet(NotificationSetting::new);
+            restored.setId(1L);
+            restored.setEnableEmailNotifications(true);
+            restored.setEnableInAppNotifications(true);
+            restored.setNotifyOnNewEnquiry(true);
+            restored.setNotifyOnQuotationApproval(true);
+            restored.setNotifyOnSupportEscalation(true);
+            restored.setNotifyOnInvoiceOverdue(true);
+            notificationSettingRepository.save(restored);
+        }
     }
 
     private User createUser(String fullName, String email, String rawPassword, RoleCode roleCode) {

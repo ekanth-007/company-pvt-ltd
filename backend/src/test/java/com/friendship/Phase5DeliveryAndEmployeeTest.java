@@ -14,6 +14,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.friendship.entity.DocumentRecord;
 import com.friendship.entity.Organization;
+import com.friendship.entity.Payment;
 import com.friendship.entity.Project;
 import com.friendship.entity.Role;
 import com.friendship.entity.User;
@@ -30,6 +31,7 @@ import com.friendship.repository.EmployeeProfileRepository;
 import com.friendship.repository.LeaveRequestRepository;
 import com.friendship.repository.MilestoneRepository;
 import com.friendship.repository.OrganizationRepository;
+import com.friendship.repository.PaymentRepository;
 import com.friendship.repository.ProjectActivityRepository;
 import com.friendship.repository.ProjectMemberRepository;
 import com.friendship.repository.ProjectRepository;
@@ -42,7 +44,9 @@ import com.friendship.repository.TaskCommentRepository;
 import com.friendship.repository.TaskRepository;
 import com.friendship.repository.UserRepository;
 import com.friendship.security.AuthRateLimitFilter;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.List;
@@ -133,6 +137,9 @@ class Phase5DeliveryAndEmployeeTest {
     private OrganizationRepository organizationRepository;
 
     @Autowired
+    private PaymentRepository paymentRepository;
+
+    @Autowired
     private PasswordEncoder passwordEncoder;
 
     @Autowired
@@ -148,6 +155,7 @@ class Phase5DeliveryAndEmployeeTest {
         projectActivityRepository.deleteAll();
         milestoneRepository.deleteAll();
         projectMemberRepository.deleteAll();
+        paymentRepository.deleteAll();
         projectRepository.deleteAll();
         leaveRequestRepository.deleteAll();
         attendanceRecordRepository.deleteAll();
@@ -170,16 +178,18 @@ class Phase5DeliveryAndEmployeeTest {
 
         String adminToken = loginAndGetAccessToken("admin.phase5@friendship.test", "StrongPass@123");
 
-        String projectPayload = objectMapper.writeValueAsString(Map.of(
-                "name", "Apex Factory Automation Portal",
-                "organizationId", clientOrg.getId(),
-                "ownerId", devUser.getId(),
-                "status", "ACTIVE",
-                "startDate", LocalDate.now().minusDays(5).toString(),
-                "targetEndDate", LocalDate.now().plusDays(45).toString(),
-                "summary", "Deliver telemetry dashboard and workflow engine",
-                "internalNotes", "Margin buffer 18%",
-                "memberUserIds", List.of(devUser.getId())
+        String projectPayload = objectMapper.writeValueAsString(Map.ofEntries(
+                Map.entry("name", "Apex Factory Automation Portal"),
+                Map.entry("organizationId", clientOrg.getId()),
+                Map.entry("ownerId", devUser.getId()),
+                Map.entry("status", "ACTIVE"),
+                Map.entry("startDate", LocalDate.now().minusDays(5).toString()),
+                Map.entry("targetEndDate", LocalDate.now().plusDays(45).toString()),
+                Map.entry("budgetAmount", 50000.00),
+                Map.entry("currency", "INR"),
+                Map.entry("summary", "Deliver telemetry dashboard and workflow engine"),
+                Map.entry("internalNotes", "Margin buffer 18%"),
+                Map.entry("memberUserIds", List.of(devUser.getId()))
         ));
 
         MvcResult projectRes = mockMvc.perform(post("/api/projects")
@@ -194,6 +204,18 @@ class Phase5DeliveryAndEmployeeTest {
 
         Long projectId = objectMapper.readTree(projectRes.getResponse().getContentAsString())
                 .path("item").path("id").asLong();
+
+        // Record a settled direct advance payment (₹25,000 against ₹50,000 budget)
+        Payment advancePayment = new Payment();
+        advancePayment.setReceiptNumber("RCPT-PHASE5-ADV-1");
+        advancePayment.setReferenceNumber("UTR-ADV-5001");
+        advancePayment.setOrganization(clientOrg);
+        advancePayment.setPaidAt(Instant.now());
+        advancePayment.setAmount(new BigDecimal("25000.00"));
+        advancePayment.setCurrency("INR");
+        advancePayment.setMethodLabel("UPI");
+        advancePayment.setStatus("SETTLED");
+        paymentRepository.save(advancePayment);
 
         // Create two milestones: 50% CLIENT_VISIBLE + 100% INTERNAL_ONLY -> avg 75%
         MvcResult m1Res = mockMvc.perform(post("/api/projects/" + projectId + "/milestones")
@@ -226,11 +248,22 @@ class Phase5DeliveryAndEmployeeTest {
                         ))))
                 .andExpect(status().isCreated());
 
-        // Project detail reflects recomputed 75% progress
+        // Project detail reflects recomputed 75% progress, ₹50,000 budget, ₹25,000 advance paid, and ₹25,000 remaining
         mockMvc.perform(get("/api/projects/" + projectId)
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.item.progressPercent").value(75));
+                .andExpect(jsonPath("$.item.progressPercent").value(75))
+                .andExpect(jsonPath("$.item.budgetAmount").value(50000.0))
+                .andExpect(jsonPath("$.item.advancePaidAmount").value(25000.0))
+                .andExpect(jsonPath("$.item.paidAmount").value(25000.0))
+                .andExpect(jsonPath("$.item.remainingAmount").value(25000.0));
+
+        mockMvc.perform(get("/api/projects")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].budgetAmount").value(50000.0))
+                .andExpect(jsonPath("$.items[0].advancePaidAmount").value(25000.0))
+                .andExpect(jsonPath("$.items[0].remainingAmount").value(25000.0));
 
         // Visibility partitioned milestones
         mockMvc.perform(get("/api/projects/" + projectId + "/milestones")
@@ -341,6 +374,13 @@ class Phase5DeliveryAndEmployeeTest {
         String sysAdminToken = loginAndGetAccessToken("sysadmin.phase5@friendship.test", "StrongPass@123");
         String pmToken = loginAndGetAccessToken("pm.phase5@friendship.test", "StrongPass@123");
 
+        // Team Directory automatically backfills internal staff users without explicit /api/team upserts, while excluding CLIENT users
+        mockMvc.perform(get("/api/team")
+                        .header("Authorization", "Bearer " + sysAdminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(4))
+                .andExpect(jsonPath("$.capabilities.canManageTeam").value(true));
+
         // Upsert team directory entry for Alice
         mockMvc.perform(post("/api/team")
                         .header("Authorization", "Bearer " + sysAdminToken)
@@ -362,6 +402,14 @@ class Phase5DeliveryAndEmployeeTest {
                         .param("department", "Engineering"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(1));
+
+        // Skill search works in Team Directory
+        mockMvc.perform(get("/api/team")
+                        .header("Authorization", "Bearer " + pmToken)
+                        .param("search", "Spring Boot"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].employeeCode").value("FS-201"));
 
         // Create Project A (assigned to empA) and Project B (assigned only to empB)
         MvcResult projARes = mockMvc.perform(post("/api/projects")
@@ -457,7 +505,10 @@ class Phase5DeliveryAndEmployeeTest {
                         .header("Authorization", "Bearer " + empAToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(1))
-                .andExpect(jsonPath("$.items[0].id").value(projectAId));
+                .andExpect(jsonPath("$.items[0].id").value(projectAId))
+                .andExpect(jsonPath("$.items[0].budgetAmount").doesNotExist())
+                .andExpect(jsonPath("$.items[0].paidAmount").doesNotExist())
+                .andExpect(jsonPath("$.items[0].remainingAmount").doesNotExist());
 
         mockMvc.perform(get("/api/employee/projects/" + projectBId)
                         .header("Authorization", "Bearer " + empAToken))

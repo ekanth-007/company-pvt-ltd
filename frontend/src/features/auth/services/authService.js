@@ -1,5 +1,12 @@
-import { PORTALS, ROLES } from '@/lib/constants/roles';
+import { PORTALS, ROLE_LABELS, ROLES } from '@/lib/constants/roles';
 import { http } from '@/services/api/http';
+import {
+  clearTabSessionTokens,
+  getTabRefreshToken,
+  setTabSessionTokens,
+} from '@/services/api/tabSession';
+
+export { ROLE_LABELS };
 
 export const ADMIN_PORTAL_ROLES = Object.freeze([
   ROLES.SUPER_ADMIN,
@@ -13,16 +20,6 @@ export const PORTAL_ALLOWED_ROLES = Object.freeze({
   [PORTALS.ADMIN]: ADMIN_PORTAL_ROLES,
   [PORTALS.EMPLOYEE]: [ROLES.EMPLOYEE],
   [PORTALS.CLIENT]: [ROLES.CLIENT],
-});
-
-export const ROLE_LABELS = Object.freeze({
-  [ROLES.SUPER_ADMIN]: 'Super Admin',
-  [ROLES.ADMIN]: 'Admin',
-  [ROLES.SALES_MANAGER]: 'Sales Manager',
-  [ROLES.PROJECT_MANAGER]: 'Project Manager',
-  [ROLES.DEVELOPER]: 'Developer',
-  [ROLES.EMPLOYEE]: 'Employee',
-  [ROLES.CLIENT]: 'Client',
 });
 
 function readEnvPath(key) {
@@ -128,6 +125,7 @@ export function normalizeAuthUser(rawPayload) {
 
   return {
     id: candidate.id ?? candidate.userId ?? null,
+    employeeCode: candidate.employeeCode ? String(candidate.employeeCode) : '',
     name: String(candidate.name || candidate.fullName || candidate.email || 'Authenticated User'),
     email: String(candidate.email || ''),
     role: primaryRole,
@@ -246,6 +244,14 @@ export async function signIn(credentials) {
       email: credentials.email,
       password: credentials.password,
     });
+    const accessToken =
+      typeof response?.data?.accessToken === 'string' ? response.data.accessToken : '';
+    const refreshToken =
+      typeof response?.data?.refreshToken === 'string' ? response.data.refreshToken : '';
+    if (accessToken || refreshToken) {
+      setTabSessionTokens({ accessToken, refreshToken });
+    }
+
     let user = normalizeAuthUser(response?.data);
 
     if (!user && meEndpoint) {
@@ -253,6 +259,7 @@ export async function signIn(credentials) {
     }
 
     if (!user) {
+      clearTabSessionTokens();
       const invalidResponseError = new Error(
         'Sign-in succeeded, but no user profile was returned by the backend.'
       );
@@ -280,16 +287,26 @@ export async function signIn(credentials) {
 }
 
 /**
- * Sign out from the backend session.
+ * Sign out from the current browser tab's backend session without affecting other tabs.
  */
 export async function signOut() {
   const { signOutEndpoint } = getAuthConfig();
 
   if (signOutEndpoint) {
-    await http.post(signOutEndpoint);
-    return { mode: 'api' };
+    const refreshToken = getTabRefreshToken();
+    try {
+      if (refreshToken) {
+        await http.post(signOutEndpoint, { refreshToken });
+      } else {
+        await http.post(signOutEndpoint);
+      }
+      return { mode: 'api' };
+    } finally {
+      clearTabSessionTokens();
+    }
   }
 
+  clearTabSessionTokens();
   throw createAuthConfigError('Sign-out', 'VITE_AUTH_SIGNOUT_ENDPOINT');
 }
 

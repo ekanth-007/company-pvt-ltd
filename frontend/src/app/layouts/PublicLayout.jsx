@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Link, NavLink, Outlet } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { ChevronDown, Menu } from 'lucide-react';
 import { Button, IconButton } from '@/components/ui/Button';
 import {
@@ -45,6 +45,7 @@ const MOBILE_NAV_LINKS = [
 
 export function PublicLayout({ children }) {
   const [mobileOpen, setMobileOpen] = React.useState(false);
+  const { pathname } = useLocation();
 
   return (
     <div className="flex min-h-screen flex-col bg-surface-canvas text-ink-primary">
@@ -52,17 +53,17 @@ export function PublicLayout({ children }) {
         Skip to main content
       </a>
 
-      <header className="sticky top-0 z-30 border-b-2 border-navy-950/15 bg-surface-white/95 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+      <header className="bp-navbar-motion sticky top-0 z-30 border-b border-surface-border/80 bg-surface-white/90 shadow-soft backdrop-blur-xl">
+        <div className="mx-auto flex h-[4.5rem] max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
           <Link
             to="/"
-            className="flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue"
+            className="group flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue"
           >
-            <span className="home-blueprint__num flex h-9 w-9 items-center justify-center border border-navy-950 bg-navy-950 text-sm font-bold text-white">
+            <span className="home-blueprint__num flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-brand-blue to-brand-cyan text-sm font-bold text-navy-950 shadow-soft transition-[transform,box-shadow] duration-200 ease-out group-hover:-translate-y-0.5 group-hover:shadow-elevated">
               F
             </span>
             <div className="leading-tight">
-              <span className="type-section-heading block text-base font-semibold text-navy-950">
+              <span className="type-section-heading block text-base font-semibold text-navy-950 transition-colors duration-200 group-hover:text-brand-blue">
                 Friendship
               </span>
               <span className="hidden text-xs font-medium text-ink-muted sm:block">
@@ -71,7 +72,7 @@ export function PublicLayout({ children }) {
             </div>
           </Link>
 
-          <nav aria-label="Primary navigation" className="hidden items-center gap-1 lg:flex">
+          <nav aria-label="Primary navigation" className="hidden items-center gap-1 xl:flex">
             {PRIMARY_NAV_LINKS.map((item) => (
               <NavLink
                 key={item.to}
@@ -79,10 +80,10 @@ export function PublicLayout({ children }) {
                 end={item.end}
                 className={({ isActive }) =>
                   cn(
-                    'rounded-md px-2.5 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue',
+                    'bp-nav-link whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue',
                     isActive
                       ? 'bg-brand-blue/10 text-brand-blue'
-                      : 'text-ink-primary hover:bg-surface-canvas hover:text-navy-950'
+                      : 'text-ink-primary hover:bg-surface-canvas/80 hover:text-navy-950'
                   )
                 }
               >
@@ -94,10 +95,13 @@ export function PublicLayout({ children }) {
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
-                  className="inline-flex items-center gap-1 rounded-md px-2.5 py-2 text-sm font-medium text-ink-primary transition-colors hover:bg-surface-canvas hover:text-navy-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue"
+                  className="bp-nav-link group inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium text-ink-primary hover:bg-surface-canvas/80 hover:text-navy-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue"
                 >
                   <span>Explore</span>
-                  <ChevronDown className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true" />
+                  <ChevronDown
+                    className="h-3.5 w-3.5 text-ink-muted transition-transform duration-200 ease-out group-data-[state=open]:rotate-180"
+                    aria-hidden="true"
+                  />
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start">
@@ -111,7 +115,12 @@ export function PublicLayout({ children }) {
           </nav>
 
           <div className="flex items-center gap-2">
-            <Button asChild variant="primary" size="sm" className="hidden md:inline-flex">
+            <Button
+              asChild
+              variant="primary"
+              size="md"
+              className="hidden whitespace-nowrap md:inline-flex"
+            >
               <Link to="/contact">Start an Enquiry</Link>
             </Button>
 
@@ -119,8 +128,8 @@ export function PublicLayout({ children }) {
               <DrawerTrigger asChild>
                 <IconButton
                   variant="outline"
-                  className="lg:hidden"
-                  aria-label="Open navigation menu"
+                  className="xl:hidden"
+                  aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
                 >
                   <Menu className="h-5 w-5" aria-hidden="true" />
                 </IconButton>
@@ -144,7 +153,7 @@ export function PublicLayout({ children }) {
                       onClick={() => setMobileOpen(false)}
                       className={({ isActive }) =>
                         cn(
-                          'rounded-md px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue',
+                          'bp-mobile-nav-link flex min-h-[44px] items-center rounded-lg px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue',
                           isActive
                             ? 'bg-brand-blue/10 text-brand-blue'
                             : 'text-ink-primary hover:bg-surface-canvas'
@@ -167,105 +176,157 @@ export function PublicLayout({ children }) {
       </header>
 
       <main id="main-content" className="flex-1">
-        {children ?? <Outlet />}
+        <div key={pathname} className="bp-page-transition">
+          {children ?? <Outlet />}
+        </div>
       </main>
 
-      <footer className="border-t-2 border-navy-800 bg-[color:var(--bp-paper-deep)] text-white">
+      <footer className="border-t-2 border-navy-800 bg-[color:var(--bp-paper-deep)] text-[color:var(--bp-ink-light)]">
         <div className="mx-auto grid max-w-7xl gap-8 px-4 py-12 sm:px-6 md:grid-cols-2 lg:grid-cols-5 lg:px-8">
           <div className="space-y-2 lg:col-span-2">
-            <p className="type-section-heading text-base font-semibold text-white">Friendship</p>
-            <p className="max-w-md text-sm text-slate-300">
+            <p className="type-section-heading text-base font-semibold text-[color:var(--bp-ink-light)]">
+              Friendship
+            </p>
+            <p className="max-w-md text-sm text-[color:var(--bp-ink-light-muted)]">
               Building Strong Connections Through Technology. IT Services &amp; IT Consulting for
               startups, SMEs, and growing enterprises in Pune and across India.
             </p>
           </div>
           <div className="space-y-2.5">
-            <p className="text-xs font-semibold text-slate-300">Capabilities</p>
-            <ul className="space-y-1.5 text-sm text-slate-200">
+            <p className="text-xs font-semibold text-[color:var(--bp-ink-light-muted)]">
+              Capabilities
+            </p>
+            <ul className="space-y-1.5 text-sm text-[color:var(--bp-ink-light)]">
               <li>
-                <Link to="/services" className="rounded hover:text-brand-cyan">
+                <Link
+                  to="/services"
+                  className="inline-block rounded transition-[transform,color] duration-200 ease-out hover:translate-x-1 hover:text-brand-cyan"
+                >
                   Services
                 </Link>
               </li>
               <li>
-                <Link to="/it-consulting" className="rounded hover:text-brand-cyan">
+                <Link
+                  to="/it-consulting"
+                  className="inline-block rounded transition-[transform,color] duration-200 ease-out hover:translate-x-1 hover:text-brand-cyan"
+                >
                   IT Consulting
                 </Link>
               </li>
               <li>
-                <Link to="/industries" className="rounded hover:text-brand-cyan">
+                <Link
+                  to="/industries"
+                  className="inline-block rounded transition-[transform,color] duration-200 ease-out hover:translate-x-1 hover:text-brand-cyan"
+                >
                   Industries
                 </Link>
               </li>
               <li>
-                <Link to="/technologies" className="rounded hover:text-brand-cyan">
+                <Link
+                  to="/technologies"
+                  className="inline-block rounded transition-[transform,color] duration-200 ease-out hover:translate-x-1 hover:text-brand-cyan"
+                >
                   Technologies
                 </Link>
               </li>
               <li>
-                <Link to="/pricing" className="rounded hover:text-brand-cyan">
+                <Link
+                  to="/pricing"
+                  className="inline-block rounded transition-[transform,color] duration-200 ease-out hover:translate-x-1 hover:text-brand-cyan"
+                >
                   Pricing &amp; Models
                 </Link>
               </li>
             </ul>
           </div>
           <div className="space-y-2.5">
-            <p className="text-xs font-semibold text-slate-300">Work &amp; Company</p>
-            <ul className="space-y-1.5 text-sm text-slate-200">
+            <p className="text-xs font-semibold text-[color:var(--bp-ink-light-muted)]">
+              Work &amp; Company
+            </p>
+            <ul className="space-y-1.5 text-sm text-[color:var(--bp-ink-light)]">
               <li>
-                <Link to="/about" className="rounded hover:text-brand-cyan">
+                <Link
+                  to="/about"
+                  className="inline-block rounded transition-[transform,color] duration-200 ease-out hover:translate-x-1 hover:text-brand-cyan"
+                >
                   About
                 </Link>
               </li>
               <li>
-                <Link to="/portfolio" className="rounded hover:text-brand-cyan">
+                <Link
+                  to="/portfolio"
+                  className="inline-block rounded transition-[transform,color] duration-200 ease-out hover:translate-x-1 hover:text-brand-cyan"
+                >
                   Portfolio
                 </Link>
               </li>
               <li>
-                <Link to="/case-studies" className="rounded hover:text-brand-cyan">
+                <Link
+                  to="/case-studies"
+                  className="inline-block rounded transition-[transform,color] duration-200 ease-out hover:translate-x-1 hover:text-brand-cyan"
+                >
                   Case Studies
                 </Link>
               </li>
               <li>
-                <Link to="/blog" className="rounded hover:text-brand-cyan">
+                <Link
+                  to="/blog"
+                  className="inline-block rounded transition-[transform,color] duration-200 ease-out hover:translate-x-1 hover:text-brand-cyan"
+                >
                   Blog
                 </Link>
               </li>
               <li>
-                <Link to="/careers" className="rounded hover:text-brand-cyan">
+                <Link
+                  to="/careers"
+                  className="inline-block rounded transition-[transform,color] duration-200 ease-out hover:translate-x-1 hover:text-brand-cyan"
+                >
                   Careers
                 </Link>
               </li>
               <li>
-                <Link to="/contact" className="rounded hover:text-brand-cyan">
+                <Link
+                  to="/contact"
+                  className="inline-block rounded transition-[transform,color] duration-200 ease-out hover:translate-x-1 hover:text-brand-cyan"
+                >
                   Contact
                 </Link>
               </li>
             </ul>
           </div>
           <div className="space-y-2.5">
-            <p className="text-xs font-semibold text-slate-300">Resources &amp; Legal</p>
-            <ul className="space-y-1.5 text-sm text-slate-200">
+            <p className="text-xs font-semibold text-[color:var(--bp-ink-light-muted)]">
+              Resources &amp; Legal
+            </p>
+            <ul className="space-y-1.5 text-sm text-[color:var(--bp-ink-light)]">
               <li>
-                <Link to="/faq" className="rounded hover:text-brand-cyan">
+                <Link
+                  to="/faq"
+                  className="inline-block rounded transition-[transform,color] duration-200 ease-out hover:translate-x-1 hover:text-brand-cyan"
+                >
                   FAQ
                 </Link>
               </li>
               <li>
-                <Link to="/privacy" className="rounded hover:text-brand-cyan">
+                <Link
+                  to="/privacy"
+                  className="inline-block rounded transition-[transform,color] duration-200 ease-out hover:translate-x-1 hover:text-brand-cyan"
+                >
                   Privacy Policy
                 </Link>
               </li>
               <li>
-                <Link to="/terms" className="rounded hover:text-brand-cyan">
+                <Link
+                  to="/terms"
+                  className="inline-block rounded transition-[transform,color] duration-200 ease-out hover:translate-x-1 hover:text-brand-cyan"
+                >
                   Terms of Use
                 </Link>
               </li>
             </ul>
           </div>
         </div>
-        <div className="border-t border-navy-800 px-4 py-4 text-center text-xs text-slate-300">
+        <div className="border-t border-navy-800 px-4 py-4 text-center text-xs text-[color:var(--bp-ink-light-muted)]">
           &copy; {new Date().getFullYear()} Friendship. All rights reserved.
         </div>
       </footer>

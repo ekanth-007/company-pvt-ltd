@@ -13,12 +13,10 @@ public final class RequestUtils {
         if (request == null) {
             return "unknown";
         }
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            return truncate(forwarded.split(",")[0].trim(), MAX_IP_LENGTH);
-        }
+        // Rely strictly on servlet remoteAddr (populated by trusted ForwardedHeaderFilter / proxy config only)
+        // so untrusted clients cannot spoof X-Forwarded-For to bypass rate limits.
         String remoteAddr = request.getRemoteAddr();
-        return remoteAddr != null ? truncate(remoteAddr, MAX_IP_LENGTH) : "unknown";
+        return remoteAddr != null && !remoteAddr.isBlank() ? truncate(remoteAddr.trim(), MAX_IP_LENGTH) : "unknown";
     }
 
     private static String truncate(String value, int maxLen) {

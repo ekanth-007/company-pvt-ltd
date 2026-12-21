@@ -8,6 +8,7 @@ import {
   getQuotationById,
   getQuotationVersionHistory,
   listQuotations,
+  rejectQuotation,
   sendQuotation,
   submitQuotationForApproval,
   updateQuotation,
@@ -151,6 +152,25 @@ export function useApproveQuotationMutation(options = {}) {
 }
 
 /**
+ * Reject a pending or sent quotation and invalidate list, detail, and version history caches.
+ */
+export function useRejectQuotationMutation(options = {}) {
+  const queryClient = useQueryClient();
+  const { onSuccess, ...restOptions } = options;
+
+  return useMutation({
+    mutationFn: rejectQuotation,
+    onSuccess: async (data, variables, context) => {
+      await invalidateQuotationCaches(queryClient, variables?.id || data?.item?.id);
+      if (onSuccess) {
+        await onSuccess(data, variables, context);
+      }
+    },
+    ...restOptions,
+  });
+}
+
+/**
  * Send/share an approved quotation and invalidate list, detail, and version history caches.
  */
 export function useSendQuotationMutation(options = {}) {
@@ -161,6 +181,10 @@ export function useSendQuotationMutation(options = {}) {
     mutationFn: sendQuotation,
     onSuccess: async (data, variables, context) => {
       await invalidateQuotationCaches(queryClient, variables?.id || data?.item?.id);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['client-quotations'] }),
+        queryClient.invalidateQueries({ queryKey: ['client-notifications'] }),
+      ]);
       if (onSuccess) {
         await onSuccess(data, variables, context);
       }

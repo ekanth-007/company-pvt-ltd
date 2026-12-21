@@ -121,10 +121,6 @@ describe('Public website work, pricing, and editorial pages', () => {
     expect(screen.getByRole('heading', { name: 'Advisory Retainer' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Time & Material' })).toBeInTheDocument();
 
-    expect(screen.getByRole('alert')).toHaveTextContent(/no binding public rates/i);
-    expect(
-      screen.getByText(/does not publish generic flat rates or binding online quotes/i)
-    ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Start an Enquiry/i })).toHaveAttribute(
       'href',
       '/contact'

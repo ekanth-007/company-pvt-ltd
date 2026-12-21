@@ -79,7 +79,10 @@ export function useCreateInvoiceMutation(options = {}) {
   return useMutation({
     mutationFn: createBillingInvoice,
     onSuccess: async (data, variables, context) => {
-      await queryClient.invalidateQueries({ queryKey: BILLING_QUERY_KEYS.invoices.all });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: BILLING_QUERY_KEYS.invoices.all }),
+        queryClient.invalidateQueries({ queryKey: ['admin-finance'] }),
+      ]);
       onSuccess?.(data, variables, context);
     },
     ...restOptions,
@@ -96,6 +99,7 @@ export function useRecordInvoicePaymentMutation(options = {}) {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: BILLING_QUERY_KEYS.invoices.all }),
         queryClient.invalidateQueries({ queryKey: BILLING_QUERY_KEYS.payments.all }),
+        queryClient.invalidateQueries({ queryKey: ['admin-finance'] }),
       ]);
       onSuccess?.(data, variables, context);
     },
@@ -113,6 +117,7 @@ export function useVerifyPaymentMutation(options = {}) {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: BILLING_QUERY_KEYS.invoices.all }),
         queryClient.invalidateQueries({ queryKey: BILLING_QUERY_KEYS.payments.all }),
+        queryClient.invalidateQueries({ queryKey: ['admin-finance'] }),
       ]);
       onSuccess?.(data, variables, context);
     },
@@ -127,7 +132,10 @@ export function useDeleteInvoiceMutation(options = {}) {
   return useMutation({
     mutationFn: (id) => deleteBillingInvoice(id),
     onSuccess: async (data, variables, context) => {
-      await queryClient.invalidateQueries({ queryKey: BILLING_QUERY_KEYS.invoices.all });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: BILLING_QUERY_KEYS.invoices.all }),
+        queryClient.invalidateQueries({ queryKey: ['admin-finance'] }),
+      ]);
       onSuccess?.(data, variables, context);
     },
     ...restOptions,

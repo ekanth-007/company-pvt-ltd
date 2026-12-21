@@ -142,6 +142,13 @@ export const userFormSchema = z.object({
   department: z.string().trim().max(100, 'Department must be 100 characters or fewer.').default(''),
   jobTitle: z.string().trim().max(100, 'Job title must be 100 characters or fewer.').default(''),
   status: z.enum(['ACTIVE', 'INVITED', 'SUSPENDED', 'INACTIVE']).default('INVITED'),
+  password: z
+    .string()
+    .max(128, 'Password must be 128 characters or fewer.')
+    .refine((val) => val === '' || val.length >= 8, {
+      message: 'Password must be at least 8 characters when provided.',
+    })
+    .default(''),
 });
 
 export const organizationSettingsSchema = z.object({
@@ -235,7 +242,7 @@ export const websitePlanPricesSchema = z.object({
   enterprisePlanPrice: planPriceField,
 });
 
-export const cmsSettingsSchema = z.object({
+export const cmsContentSettingsSchema = z.object({
   siteTitle: z
     .string()
     .trim()
@@ -253,10 +260,13 @@ export const cmsSettingsSchema = z.object({
     .max(200, 'Announcement text must be 200 characters or fewer.')
     .default(''),
   maintenanceMode: z.boolean().default(false),
-  basicPlanPrice: planPriceField.default('₹2,999'),
-  standardPlanPrice: planPriceField.default('₹4,999'),
-  premiumPlanPrice: planPriceField.default('₹12,999'),
-  enterprisePlanPrice: planPriceField.default('₹24,999+'),
+});
+
+export const cmsSettingsSchema = cmsContentSettingsSchema.extend({
+  basicPlanPrice: planPriceField.optional(),
+  standardPlanPrice: planPriceField.optional(),
+  premiumPlanPrice: planPriceField.optional(),
+  enterprisePlanPrice: planPriceField.optional(),
 });
 
 export const adminProfileSchema = z.object({

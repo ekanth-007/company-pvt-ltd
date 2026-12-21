@@ -292,6 +292,29 @@ export function sanitizeClientProject(project) {
         : undefined,
     deliverablesCount:
       typeof clean.deliverablesCount === 'number' ? clean.deliverablesCount : undefined,
+    budgetAmount:
+      clean.budgetAmount !== null && clean.budgetAmount !== undefined
+        ? Number(clean.budgetAmount)
+        : null,
+    currency: clean.currency ? String(clean.currency) : 'INR',
+    advancePaidAmount:
+      clean.advancePaidAmount !== null && clean.advancePaidAmount !== undefined
+        ? Number(clean.advancePaidAmount)
+        : null,
+    paidAmount:
+      clean.paidAmount !== null && clean.paidAmount !== undefined ? Number(clean.paidAmount) : null,
+    remainingAmount:
+      clean.remainingAmount !== null && clean.remainingAmount !== undefined
+        ? Number(clean.remainingAmount)
+        : null,
+    pendingVerificationAmount:
+      clean.pendingVerificationAmount !== null && clean.pendingVerificationAmount !== undefined
+        ? Number(clean.pendingVerificationAmount)
+        : null,
+    completedAt: clean.completedAt || null,
+    verifiedByName: clean.verifiedByName ? String(clean.verifiedByName) : null,
+    clientConfirmedAt: clean.clientConfirmedAt || null,
+    clientConfirmedByName: clean.clientConfirmedByName ? String(clean.clientConfirmedByName) : null,
   };
 }
 
@@ -415,7 +438,9 @@ function normalizeListPayload(raw, params = {}, defaultPageSize = DEFAULT_CLIENT
   const pageSize =
     Number(data.pagination?.pageSize ?? data.pageSize ?? params.pageSize ?? defaultPageSize) ||
     defaultPageSize;
-  const totalItems = Number(data.pagination?.totalItems ?? data.totalElements ?? items.length);
+  const totalItems = Number(
+    data.pagination?.totalItems ?? data.totalItems ?? data.totalElements ?? items.length
+  );
   const totalPages =
     Number(data.pagination?.totalPages ?? data.totalPages) ||
     Math.max(1, Math.ceil(totalItems / pageSize));
@@ -706,6 +731,22 @@ export async function listClientNotifications(params = {}) {
   }
 
   throw createApiContractPendingError('Client Notifications', CLIENT_ENV_KEYS.notifications);
+}
+
+export async function getClientUnreadNotificationsCount() {
+  const { notificationsEndpoint } = getClientPortalConfig();
+  if (!notificationsEndpoint) {
+    throw createApiContractPendingError(
+      'Client Unread Notifications Count',
+      CLIENT_ENV_KEYS.notifications
+    );
+  }
+
+  const response = await http.get(`${notificationsEndpoint}/unread-count`);
+  const data = response?.data && typeof response.data === 'object' ? response.data : {};
+  return {
+    unreadCount: Number(data.unreadCount ?? data.count ?? 0),
+  };
 }
 
 export async function markClientNotificationRead(id) {

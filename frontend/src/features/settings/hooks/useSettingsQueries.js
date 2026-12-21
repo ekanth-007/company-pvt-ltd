@@ -133,6 +133,7 @@ export function useUpdateOrganizationSettingsMutation(options = {}) {
     ...restOptions,
     onSuccess: (data, variables, context) => {
       queryClient.invalidateQueries({ queryKey: SETTINGS_QUERY_KEYS.organization.all });
+      queryClient.invalidateQueries({ queryKey: ['client-invoices'] });
       onSuccess?.(data, variables, context);
     },
   });

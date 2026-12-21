@@ -66,7 +66,7 @@ import { formatDate } from '@/lib/utils/formatters';
 const selectClassName =
   'flex h-10 w-full rounded-md border border-surface-border bg-surface-white px-3 py-2 text-sm text-ink-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
 
-const USER_FORM_FIELDS = ['name', 'email', 'role', 'department', 'jobTitle', 'status'];
+const USER_FORM_FIELDS = ['name', 'email', 'role', 'department', 'jobTitle', 'status', 'password'];
 
 function mapServerFieldErrors(error, form, allowedFields) {
   if (!error?.fieldErrors || typeof error.fieldErrors !== 'object') {
@@ -148,14 +148,18 @@ export function UsersRolesPage() {
       department: '',
       jobTitle: '',
       status: 'INVITED',
+      password: '',
     },
   });
 
   const createMutation = useCreateUserMutation({
     onSuccess: (res) => {
+      const codeNotice = res?.item?.employeeCode
+        ? ` (Employee ID: ${res.item.employeeCode})`
+        : '';
       toast({
         title: 'User account created',
-        description: `${res?.item?.name || 'User'} was added with role ${getRoleMeta(res?.item?.role).label}.`,
+        description: `${res?.item?.name || 'User'} was added with role ${getRoleMeta(res?.item?.role).label}${codeNotice}.`,
         variant: 'success',
       });
       setDialogOpen(false);
@@ -212,6 +216,7 @@ export function UsersRolesPage() {
       department: '',
       jobTitle: '',
       status: 'INVITED',
+      password: '',
     });
     setDialogOpen(true);
   };
@@ -227,6 +232,7 @@ export function UsersRolesPage() {
       department: userRow.department || '',
       jobTitle: userRow.jobTitle || '',
       status: userRow.status || 'ACTIVE',
+      password: '',
     });
     setDialogOpen(true);
   };
@@ -260,7 +266,14 @@ export function UsersRolesPage() {
       header: 'User',
       render: (row) => (
         <div className="space-y-0.5">
-          <p className="font-semibold text-navy-950">{row.name}</p>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <p className="font-semibold text-navy-950">{row.name}</p>
+            {row.employeeCode ? (
+              <Badge variant="neutral" className="font-mono text-[11px]">
+                {row.employeeCode}
+              </Badge>
+            ) : null}
+          </div>
           <p className="text-xs text-ink-muted">{row.email}</p>
         </div>
       ),
@@ -453,7 +466,7 @@ export function UsersRolesPage() {
                           setSearch(e.target.value);
                           setPage(1);
                         }}
-                        placeholder="Name, email, or department..."
+                        placeholder="Name, email, Employee ID, or department..."
                         className="pl-9"
                       />
                     </div>
@@ -663,8 +676,8 @@ export function UsersRolesPage() {
             <DialogTitle>{editingUser ? 'Edit User Account' : 'Invite / Create User'}</DialogTitle>
             <DialogDescription>
               {editingUser
-                ? 'Update user profile metadata, status, or assigned role. Backend enforces final authorization.'
-                : 'Provision a new staff or client account. Backend dispatches invitations and enforces role scope.'}
+                ? `Update user profile metadata, status, or assigned role.${editingUser.employeeCode ? ` Employee ID: ${editingUser.employeeCode}.` : ''} Backend enforces final authorization.`
+                : 'Provision a new staff or client account. Staff roles automatically receive a unique Employee ID for sign-in.'}
             </DialogDescription>
           </DialogHeader>
 
@@ -767,6 +780,25 @@ export function UsersRolesPage() {
                 />
               </FormField>
             </div>
+
+            <FormField
+              id="user-form-password"
+              label={editingUser ? 'New Password (optional)' : 'Initial Password (optional)'}
+              hint={
+                editingUser
+                  ? 'Leave blank to keep the current password, or enter at least 8 characters to reset it.'
+                  : 'Enter at least 8 characters to set a sign-in password immediately, or leave blank to auto-generate one.'
+              }
+              error={form.formState.errors.password?.message}
+            >
+              <Input
+                type="password"
+                autoComplete="new-password"
+                {...form.register('password')}
+                placeholder="Minimum 8 characters"
+                disabled={isMutatingUser}
+              />
+            </FormField>
 
             <DialogFooter>
               <Button

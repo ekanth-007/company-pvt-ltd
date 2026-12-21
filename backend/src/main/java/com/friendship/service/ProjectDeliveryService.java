@@ -1,10 +1,12 @@
 package com.friendship.service;
 
 import com.friendship.dto.PagedResponse;
+import com.friendship.dto.request.CompanyWorkflowRequests.ProjectPaymentReminderRequest;
 import com.friendship.dto.request.DocumentUpsertRequest;
 import com.friendship.dto.request.DocumentUpsertRequest.VisibilityPatchRequest;
 import com.friendship.dto.request.MilestoneUpsertRequest;
 import com.friendship.dto.request.ProjectUpsertRequest;
+import com.friendship.dto.response.CompanyWorkflowResponses.ProjectStatusHistoryDto;
 import com.friendship.dto.response.CrmDetailResponse;
 import com.friendship.dto.response.DocumentDto;
 import com.friendship.dto.response.MilestoneDto;
@@ -12,6 +14,7 @@ import com.friendship.dto.response.ProjectActivityDto;
 import com.friendship.dto.response.ProjectDto;
 import com.friendship.dto.response.VisibilityPartitionedResponse;
 import com.friendship.enums.VisibilityScope;
+import java.util.List;
 import org.springframework.core.io.Resource;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -33,6 +36,12 @@ public interface ProjectDeliveryService {
     CrmDetailResponse<ProjectDto> createProject(ProjectUpsertRequest request, String ipAddress);
 
     CrmDetailResponse<ProjectDto> updateProject(Long id, ProjectUpsertRequest request, String ipAddress);
+
+    CrmDetailResponse<ProjectDto> completeProject(Long id, String note, String ipAddress);
+
+    java.util.Map<String, Object> requestRemainingPayment(Long id, ProjectPaymentReminderRequest request, String ipAddress);
+
+    List<ProjectStatusHistoryDto> listProjectStatusHistory(Long projectId);
 
     VisibilityPartitionedResponse<MilestoneDto> listProjectMilestones(Long projectId);
 

@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, CheckCircle2, FileText } from 'lucide-react';
-import { Alert } from '@/components/feedback/Alert';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -44,18 +43,6 @@ export function PortfolioPage() {
         secondaryAction={{ label: 'Discuss Your Project', to: '/contact' }}
       />
 
-      <section aria-label="Content transparency notice" className="home-blueprint__container">
-        <Alert
-          variant="info"
-          title="Content transparency notice"
-          className="rounded-none border-[color:var(--bp-rule-dark)] bg-[color:var(--bp-whiteprint-alt)] text-[color:var(--bp-ink-dark)]"
-        >
-          Every portfolio card below is a <strong>{SAMPLE_TEMPLATE_LABEL}</strong> demonstrating
-          Friendship&apos;s delivery patterns. We do not publish fabricated client logos, quotes, or
-          unverified ROI claims.
-        </Alert>
-      </section>
-
       <section
         aria-labelledby="portfolio-filter-heading"
         className="home-blueprint__container space-y-8"
@@ -81,6 +68,7 @@ export function PortfolioPage() {
                   key={category}
                   type="button"
                   size="sm"
+                  className="min-h-[44px] px-3.5"
                   variant={isSelected ? 'primary' : 'outline'}
                   aria-pressed={isSelected}
                   onClick={() => setSelectedCategory(category)}
@@ -96,7 +84,7 @@ export function PortfolioPage() {
           <EmptyState
             title="No portfolio templates in this category"
             description="Select another capability area or reset to view all illustrative templates."
-            className="rounded-none border-[color:var(--bp-rule-dark-strong)] bg-[color:var(--bp-whiteprint)]"
+            className="border-[color:var(--bp-rule-dark-strong)] bg-[color:var(--bp-whiteprint)]"
             action={
               <Button type="button" variant="outline" onClick={() => setSelectedCategory('All')}>
                 Show all categories
@@ -123,6 +111,74 @@ export function PortfolioPage() {
                     <Badge variant="info">{item.category}</Badge>
                   </div>
 
+                  <Link
+                    to={`/case-studies/${item.caseStudySlug}`}
+                    aria-label={`Inspect ${item.title} case study template`}
+                    className="bp-media-zoom mt-4 block aspect-[16/6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue focus-visible:ring-offset-2"
+                  >
+                    <div className="bp-media-zoom__inner flex h-full w-full items-center justify-between px-5 py-3 text-[color:var(--bp-ink-light)]">
+                      <svg
+                        viewBox="0 0 280 76"
+                        fill="none"
+                        className="h-full w-full"
+                        aria-hidden="true"
+                      >
+                        <rect
+                          x="8"
+                          y="12"
+                          width="64"
+                          height="52"
+                          stroke="currentColor"
+                          strokeOpacity="0.55"
+                          strokeWidth="1.25"
+                        />
+                        <rect
+                          x="108"
+                          y="12"
+                          width="64"
+                          height="52"
+                          stroke="var(--bp-accent-signal)"
+                          strokeOpacity="0.9"
+                          strokeWidth="1.5"
+                        />
+                        <rect
+                          x="208"
+                          y="12"
+                          width="64"
+                          height="52"
+                          stroke="currentColor"
+                          strokeOpacity="0.55"
+                          strokeWidth="1.25"
+                        />
+                        <path
+                          d="M 72 38 H 108 M 172 38 H 208"
+                          stroke="currentColor"
+                          strokeOpacity="0.7"
+                          strokeWidth="1.25"
+                          strokeDasharray="3 3"
+                        />
+                        <circle cx="40" cy="38" r="6" stroke="currentColor" strokeWidth="1.25" />
+                        <circle
+                          cx="140"
+                          cy="38"
+                          r="7"
+                          stroke="var(--bp-accent-signal)"
+                          strokeWidth="1.5"
+                        />
+                        <circle cx="240" cy="38" r="6" stroke="currentColor" strokeWidth="1.25" />
+                      </svg>
+                    </div>
+                    <div className="bp-media-zoom__overlay" aria-hidden="true">
+                      <span className="home-blueprint__num text-xs tracking-wide">
+                        BLUEPRINT // {item.category.toUpperCase()}
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-xs font-medium text-[color:var(--bp-accent-signal)]">
+                        <span>Inspect Template</span>
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </span>
+                    </div>
+                  </Link>
+
                   <h3 className="home-blueprint__item-title mt-4 text-[color:var(--bp-ink-dark)]">
                     {item.title}
                   </h3>
@@ -138,7 +194,7 @@ export function PortfolioPage() {
                     {item.highlights.map((highlight) => (
                       <li key={highlight} className="flex items-start gap-2">
                         <CheckCircle2
-                          className="mt-0.5 h-4 w-4 shrink-0 text-[color:var(--bp-accent-signal)]"
+                          className="mt-0.5 h-4 w-4 shrink-0 text-[color:var(--color-primary)]"
                           aria-hidden="true"
                         />
                         <span>{highlight}</span>

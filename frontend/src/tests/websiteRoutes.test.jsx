@@ -41,11 +41,11 @@ const PHASE_2_ROUTE_CASES = [
 describe('Phase 2 public corporate website route wiring', () => {
   it.each(PHASE_2_ROUTE_CASES)(
     'renders $path inside PublicLayout with page heading and footer',
-    ({ path, heading }) => {
+    async ({ path, heading }) => {
       renderWithRouter([path]);
 
       expect(screen.getByRole('navigation', { name: 'Primary navigation' })).toBeInTheDocument();
-      expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
       expect(screen.getByText(/Friendship\. All rights reserved\./i)).toBeInTheDocument();
     }
   );

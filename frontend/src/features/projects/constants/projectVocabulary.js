@@ -202,3 +202,20 @@ export function formatProjectDateRange(startDate, targetEndDate) {
   if (!startDate && !targetEndDate) return 'Schedule TBD';
   return `${formatProjectDate(startDate)} — ${formatProjectDate(targetEndDate)}`;
 }
+
+export function formatProjectCurrency(amount, currency = 'INR') {
+  if (amount === null || amount === undefined || amount === '') return '—';
+  const numeric = Number(amount);
+  if (!Number.isFinite(numeric)) return '—';
+  const safeCurrency = String(currency || 'INR').trim().toUpperCase() || 'INR';
+  try {
+    return new Intl.NumberFormat('en-IN', {
+      style: 'currency',
+      currency: safeCurrency,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(numeric);
+  } catch {
+    return `${safeCurrency} ${numeric.toFixed(2)}`;
+  }
+}

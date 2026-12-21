@@ -4,12 +4,6 @@
  * templates/placeholders until backend APIs and legal sign-off are finalized.
  */
 
-export const CAREERS_META = {
-  noticeTitle: 'Illustrative Role Templates — Direct Applications Pending API Contract',
-  noticeDescription:
-    'These role profiles illustrate the engineering, design, and delivery capabilities Friendship builds around. Online job applications will open once the careers backend API contract is approved.',
-};
-
 export const CAREER_CULTURE_PRINCIPLES = [
   {
     id: 'craft-reliability',
@@ -189,12 +183,6 @@ export function getCareerRoleBySlug(slug) {
   if (!slug) return undefined;
   return CAREER_ROLE_TEMPLATES.find((role) => role.slug === slug);
 }
-
-export const FAQ_META = {
-  noticeTitle: 'Reviewed Content Placeholders — Informational Guidance Only',
-  noticeDescription:
-    'These answers provide general information about how Friendship structures enquiries and delivery engagements. They are reviewed content placeholders and do not constitute legal advice or binding contractual commitments.',
-};
 
 export const FAQ_CATEGORIES = [
   {

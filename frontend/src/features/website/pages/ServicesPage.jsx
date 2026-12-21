@@ -77,10 +77,10 @@ export function ServicesPage() {
                     aria-pressed={isSelected}
                     onClick={() => setActiveCategory(category)}
                     className={cn(
-                      'border px-3.5 py-2 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--bp-accent-signal)]',
+                      'min-h-[44px] rounded-lg border px-3.5 py-2 text-xs font-medium transition-[transform,background-color,border-color,color,box-shadow] duration-200 ease-out active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--focus-ring-color)]',
                       isSelected
-                        ? 'border-[color:var(--bp-paper)] bg-[color:var(--bp-paper)] text-[color:var(--bp-ink-light)]'
-                        : 'border-[color:var(--bp-rule-dark-strong)] bg-[color:var(--bp-whiteprint)] text-[color:var(--bp-ink-dark)] hover:bg-[color:var(--bp-whiteprint-alt)]'
+                        ? 'border-[color:var(--bp-paper)] bg-[color:var(--bp-paper)] text-[color:var(--bp-ink-light)] shadow-soft'
+                        : 'border-[color:var(--bp-rule-dark-strong)] bg-[color:var(--bp-whiteprint)] text-[color:var(--bp-ink-dark)] hover:-translate-y-0.5 hover:border-[color:var(--bp-ink-dark)] hover:bg-[color:var(--bp-whiteprint-alt)]'
                     )}
                   >
                     {category}
@@ -102,7 +102,7 @@ export function ServicesPage() {
                       {service.category}
                     </span>
                     <Layers
-                      className="h-4 w-4 shrink-0 text-[color:var(--bp-ink-dark-muted)]"
+                      className="bp-icon-subtle h-4 w-4 shrink-0 text-[color:var(--bp-ink-dark-muted)]"
                       aria-hidden="true"
                     />
                   </div>
@@ -118,7 +118,7 @@ export function ServicesPage() {
                       <li key={deliverable} className="flex items-start gap-2">
                         <span
                           aria-hidden="true"
-                          className="mt-1.5 h-1.5 w-1.5 shrink-0 bg-[color:var(--bp-accent-signal)]"
+                          className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[color:var(--color-primary)]"
                         />
                         <span>{deliverable}</span>
                       </li>

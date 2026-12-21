@@ -78,9 +78,9 @@ const PHASE_9_ROUTES = [
     path: '/admin/support/sup-901',
     heading: /Staging SSO callback URL needs updated production domain/i,
   },
-  { path: '/admin/billing', heading: /Billing, Invoices & Payment Records/i },
+  { path: '/admin/finance/invoices', heading: /Billing, Invoices & Payment Records/i },
   {
-    path: '/admin/billing/invoices/inv-801',
+    path: '/admin/finance/invoices/inv-801',
     heading: /Milestone 1 — Discovery & Architecture Sign-Off/i,
   },
   { path: '/admin/reports', heading: /Reports & Analytics/i },
@@ -113,7 +113,7 @@ describe('Phase 9 Support, Billing, Reports & Notifications route integration', 
     clientView.unmount();
 
     mockSession(ROLES.EMPLOYEE);
-    const employeeBilling = renderWithRouter(['/admin/billing']);
+    const employeeBilling = renderWithRouter(['/admin/finance/invoices']);
     expect(await screen.findByRole('heading', { name: 'Access denied' })).toBeInTheDocument();
     expect(
       screen.queryByRole('heading', { name: /Billing, Invoices & Payment Records/i })

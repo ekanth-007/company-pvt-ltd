@@ -107,7 +107,7 @@ export function SuperAdminDeleteButton({
             <DialogDescription>
               Are you sure you want to delete {displayTarget}?{' '}
               {warningText ||
-                'This Super Admin action removes the record from active workspace lists and logs an audit entry.'}
+                'This Super Admin action permanently deletes the record from the database and logs an audit entry.'}
             </DialogDescription>
           </DialogHeader>
 

@@ -3,6 +3,13 @@ import { http } from '@/services/api/http';
 export const API_CONTRACT_PENDING_CODE = 'API_CONTRACT_PENDING';
 const PAYMENTS_ENV_KEY = 'VITE_PAYMENTS_ENDPOINT';
 
+export function generateIdempotencyKey() {
+  if (typeof globalThis !== 'undefined' && globalThis.crypto?.randomUUID) {
+    return globalThis.crypto.randomUUID();
+  }
+  return `idem-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
 function readEnvValue(key) {
   const value = import.meta.env?.[key];
   return typeof value === 'string' ? value.trim().replace(/\/+$/, '') : '';
@@ -77,6 +84,12 @@ export async function verifyRazorpayPayment({
     razorpay_payment_id,
     razorpay_signature,
   });
+  return response?.data;
+}
+
+export async function cancelPendingPayment(paymentId) {
+  const endpoint = requirePaymentsEndpoint();
+  const response = await http.post(`${endpoint}/${encodeURIComponent(String(paymentId))}/cancel`);
   return response?.data;
 }
 

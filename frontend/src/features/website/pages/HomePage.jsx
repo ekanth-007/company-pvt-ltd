@@ -2,7 +2,9 @@ import * as React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, CheckCircle2 } from 'lucide-react';
 import { animate, createScope, createTimeline, cubicBezier, stagger, svg } from 'animejs';
+import { AnimatedCounter } from '@/components/ui/AnimatedCounter';
 import { SeoHead } from '@/features/website/components/SeoHead';
+import { useBlueprintParallax } from '@/hooks/useBlueprintParallax';
 import { prefersReducedMotion } from '@/hooks/useBlueprintReveal';
 import {
   BRAND_INFO,
@@ -13,6 +15,7 @@ import {
 
 const FEATURED_SERVICES = SERVICES_CATALOG.slice(0, 6);
 const FEATURED_INDUSTRIES = INDUSTRIES_CONTENT.industries.slice(0, 4);
+const HERO_TITLE_ACCENT = 'Growing Businesses';
 
 /**
  * Redesigned public home page (`/`) built on the Hallmark Blueprint system
@@ -20,14 +23,28 @@ const FEATURED_INDUSTRIES = INDUSTRIES_CONTENT.industries.slice(0, 4);
  */
 export function HomePage() {
   const rootRef = React.useRef(null);
+  const heroParallaxRef = React.useRef(null);
+  const positioningSectionRef = React.useRef(null);
   const processSectionRef = React.useRef(null);
   const capabilitiesSectionRef = React.useRef(null);
   const servicesSectionRef = React.useRef(null);
+  const industriesSectionRef = React.useRef(null);
+
+  useBlueprintParallax(heroParallaxRef, { speed: 0.05, maxOffset: 16 });
 
   React.useEffect(() => {
     if (!rootRef.current || prefersReducedMotion()) {
       return undefined;
     }
+
+    const stagedElements = new Set();
+    const clearInlineStyles = (els) => {
+      els.forEach((el) => {
+        el.style.opacity = '';
+        el.style.transform = '';
+        el.style.willChange = '';
+      });
+    };
 
     const scope = createScope({ root: rootRef }).add(() => {
       const heroEase = cubicBezier(0.16, 1, 0.3, 1);
@@ -38,19 +55,11 @@ export function HomePage() {
         },
       });
 
-      tl.add('.bp-hero-rule', {
-        scaleX: [0, 1],
-        duration: 520,
+      tl.add('.bp-hero-stagger', {
+        translateY: [18, 0],
+        opacity: [0.15, 1],
+        delay: stagger(75),
       })
-        .add(
-          '.bp-hero-stagger',
-          {
-            translateY: [18, 0],
-            opacity: [0.15, 1],
-            delay: stagger(75),
-          },
-          '-=380'
-        )
         .add(
           '.bp-hero-frame',
           {
@@ -81,6 +90,31 @@ export function HomePage() {
       if (!container || typeof IntersectionObserver !== 'function') {
         return;
       }
+      const targets = Array.from(container.querySelectorAll(selector));
+      const ruleTargets = opts.ruleSelector
+        ? Array.from(container.querySelectorAll(opts.ruleSelector))
+        : [];
+      if (targets.length === 0 && ruleTargets.length === 0) {
+        return;
+      }
+
+      const viewportHeight = window.innerHeight || 900;
+      const isInitiallyBelow = container.getBoundingClientRect().top > viewportHeight * 0.96;
+
+      if (isInitiallyBelow) {
+        targets.forEach((el) => {
+          stagedElements.add(el);
+          el.style.opacity = '0';
+          el.style.transform = 'translateY(16px)';
+          el.style.willChange = 'transform, opacity';
+        });
+        ruleTargets.forEach((el) => {
+          stagedElements.add(el);
+          el.style.transform = 'scaleX(0)';
+          el.style.willChange = 'transform';
+        });
+      }
+
       let played = false;
       const observer = new IntersectionObserver(
         (entries) => {
@@ -88,27 +122,54 @@ export function HomePage() {
           if (entries.some((entry) => entry.isIntersecting)) {
             played = true;
             observer.disconnect();
-            animate(container.querySelectorAll(selector), {
-              translateY: [16, 0],
-              opacity: [0.35, 1],
-              ease: cubicBezier(0.16, 1, 0.3, 1),
-              duration: 540,
-              delay: stagger(opts.staggerMs ?? 70),
-            });
+            const ease = cubicBezier(0.16, 1, 0.3, 1);
+            if (ruleTargets.length > 0) {
+              animate(ruleTargets, {
+                scaleX: [0, 1],
+                ease,
+                duration: 520,
+                onComplete: () => {
+                  ruleTargets.forEach((el) => stagedElements.delete(el));
+                  clearInlineStyles(ruleTargets);
+                },
+              });
+            }
+            if (targets.length > 0) {
+              animate(targets, {
+                translateY: [16, 0],
+                opacity: [isInitiallyBelow ? 0 : 0.35, 1],
+                ease,
+                duration: 560,
+                delay: stagger(opts.staggerMs ?? 70),
+                onComplete: () => {
+                  targets.forEach((el) => stagedElements.delete(el));
+                  clearInlineStyles(targets);
+                },
+              });
+            }
           }
         },
-        { threshold: 0.14 }
+        { threshold: 0.1, rootMargin: '0px 0px -40px 0px' }
       );
       observer.observe(container);
       observers.push(observer);
     };
 
-    observeReveal(capabilitiesSectionRef, '.bp-cap-row', { staggerMs: 85 });
+    observeReveal(positioningSectionRef, '.bp-pillar-cell', { staggerMs: 70 });
+    observeReveal(capabilitiesSectionRef, '.bp-cap-row', { staggerMs: 80 });
     observeReveal(servicesSectionRef, '.bp-service-cell', { staggerMs: 55 });
-    observeReveal(processSectionRef, '.bp-process-step', { staggerMs: 80 });
+    observeReveal(processSectionRef, '.bp-process-step', {
+      staggerMs: 80,
+      ruleSelector: '.bp-process-rule',
+    });
+    observeReveal(industriesSectionRef, '.bp-industry-cell, .bp-cta-sheet', { staggerMs: 65 });
 
     return () => {
       observers.forEach((obs) => obs.disconnect());
+      if (stagedElements.size > 0) {
+        clearInlineStyles(Array.from(stagedElements));
+        stagedElements.clear();
+      }
       scope.revert();
     };
   }, []);
@@ -117,15 +178,28 @@ export function HomePage() {
     <div ref={rootRef} className="home-blueprint">
       <SeoHead title={HOME_CONTENT.seo.title} description={HOME_CONTENT.seo.description} />
 
-      {/* 1. Blueprint Drafting Hero */}
+      {/* 1. Editorial hero */}
       <section aria-labelledby="home-hero-heading" className="home-blueprint__hero">
         <div className="home-blueprint__container">
           <div className="home-blueprint__hero-grid">
             <div className="space-y-6">
-              <div className="home-blueprint__dim-rule bp-hero-rule" aria-hidden="true" />
+              <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--bp-accent-signal)] bp-hero-stagger sm:text-sm">
+                <span
+                  className="h-2 w-2 rounded-full bg-[color:var(--bp-accent-signal)]"
+                  aria-hidden="true"
+                />
+                {BRAND_INFO.category}
+              </p>
 
               <h1 id="home-hero-heading" className="home-blueprint__display bp-hero-stagger">
-                {HOME_CONTENT.hero.title}
+                {HOME_CONTENT.hero.title.endsWith(HERO_TITLE_ACCENT) ? (
+                  <>
+                    {HOME_CONTENT.hero.title.slice(0, -HERO_TITLE_ACCENT.length)}
+                    <span className="home-blueprint__display-accent">{HERO_TITLE_ACCENT}</span>
+                  </>
+                ) : (
+                  HOME_CONTENT.hero.title
+                )}
               </h1>
 
               <p className="home-blueprint__lead bp-hero-stagger">
@@ -149,11 +223,12 @@ export function HomePage() {
               </div>
             </div>
 
-            {/* Real company specification ledger framed inside Blueprint double keyline */}
-            <aside
-              aria-label="Friendship practice overview"
-              className="home-blueprint__frame bp-hero-frame"
-            >
+            {/* Practice overview with verified service-area information */}
+            <div ref={heroParallaxRef}>
+              <aside
+                aria-label="Friendship practice overview"
+                className="home-blueprint__frame bp-hero-frame"
+              >
               <div className="mb-4 flex items-center justify-between border-b border-[color:var(--bp-rule-light)] pb-3">
                 <span className="text-sm font-medium text-[color:var(--bp-ink-light)]">
                   {BRAND_INFO.name}
@@ -213,7 +288,7 @@ export function HomePage() {
                 {HOME_CONTENT.hero.highlights.map((item, idx) => (
                   <div
                     key={item.label}
-                    className="grid grid-cols-[2.5rem_minmax(0,1fr)] gap-3 py-3 first:pt-0 last:pb-0"
+                    className="-mx-2 grid grid-cols-[2.5rem_minmax(0,1fr)] gap-3 px-2 py-3 transition-colors duration-200 hover:bg-white/[0.04] first:pt-0 last:pb-0"
                   >
                     <dt className="home-blueprint__num text-xs text-[color:var(--bp-ink-light-muted)]">
                       0{idx + 1}
@@ -229,13 +304,18 @@ export function HomePage() {
                   </div>
                 ))}
               </dl>
-            </aside>
+              </aside>
+            </div>
           </div>
         </div>
       </section>
 
       {/* 2. Positioning Split & Four-Pillar Keylined Matrix */}
-      <section aria-labelledby="home-positioning-heading" className="home-blueprint__band-light">
+      <section
+        ref={positioningSectionRef}
+        aria-labelledby="home-positioning-heading"
+        className="home-blueprint__band-light"
+      >
         <div className="home-blueprint__container">
           <div className="grid gap-10 lg:grid-cols-12 lg:items-start">
             <div className="space-y-4 lg:col-span-5">
@@ -254,7 +334,7 @@ export function HomePage() {
               {HOME_CONTENT.positioning.pillars.map((pillar, idx) => (
                 <article
                   key={pillar.title}
-                  className="bg-[color:var(--bp-whiteprint)] p-6 sm:p-7"
+                  className="home-blueprint__matrix-cell bp-pillar-cell bg-[color:var(--bp-whiteprint)] p-6 sm:p-7"
                 >
                   <span className="home-blueprint__num block text-xs text-[color:var(--bp-ink-dark-muted)]">
                     0{idx + 1}
@@ -311,7 +391,7 @@ export function HomePage() {
             {HOME_CONTENT.selectedCapabilities.items.map((item, idx) => (
               <div
                 key={item.title}
-                className="bp-cap-row grid gap-4 py-6 sm:grid-cols-12 sm:items-center"
+                className="home-blueprint__cap-row bp-cap-row grid gap-4 py-6 sm:grid-cols-12 sm:items-center"
               >
                 <div className="sm:col-span-5">
                   <span className="text-xs font-medium text-[color:var(--bp-ink-dark-muted)]">
@@ -363,7 +443,9 @@ export function HomePage() {
               to="/services"
               className="home-blueprint__btn home-blueprint__btn--ghost-dark self-start sm:self-auto"
             >
-              <span>View all {SERVICES_CATALOG.length} services</span>
+              <span>
+                View all <AnimatedCounter value={SERVICES_CATALOG.length} /> services
+              </span>
               <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
             </Link>
           </div>
@@ -416,15 +498,15 @@ export function HomePage() {
             </p>
           </div>
 
-          <div className="home-blueprint__dim-rule mt-8" aria-hidden="true" />
+          <div className="home-blueprint__dim-rule bp-process-rule mt-8" aria-hidden="true" />
 
           <ol className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {HOME_CONTENT.process.steps.map((item) => (
               <li
                 key={item.step}
-                className="bp-process-step border border-[color:var(--bp-rule-light)] bg-[color:var(--bp-paper-deep)] p-6"
+                className="home-blueprint__step-card bp-process-step border border-[color:var(--bp-rule-light)] bg-[color:var(--bp-paper-deep)] p-6"
               >
-                <span className="home-blueprint__num inline-flex h-8 w-8 items-center justify-center border border-[color:var(--bp-rule-light-strong)] text-xs text-[color:var(--bp-ink-light)]">
+                <span className="home-blueprint__num inline-flex h-8 w-8 items-center justify-center border border-[color:var(--bp-rule-light-strong)] text-xs text-[color:var(--bp-ink-light)] transition-colors duration-200">
                   {item.step}
                 </span>
                 <h3 className="home-blueprint__item-title mt-4 text-[color:var(--bp-ink-light)]">
@@ -440,7 +522,11 @@ export function HomePage() {
       </section>
 
       {/* 6. Industries Register & Enquiry Close */}
-      <section aria-labelledby="home-industries-heading" className="home-blueprint__band-light">
+      <section
+        ref={industriesSectionRef}
+        aria-labelledby="home-industries-heading"
+        className="home-blueprint__band-light"
+      >
         <div className="home-blueprint__container">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
             <div className="max-w-2xl space-y-2">
@@ -468,7 +554,7 @@ export function HomePage() {
             {FEATURED_INDUSTRIES.map((industry) => (
               <article
                 key={industry.slug}
-                className="bg-[color:var(--bp-whiteprint)] p-6"
+                className="home-blueprint__matrix-cell bp-industry-cell bg-[color:var(--bp-whiteprint)] p-6"
               >
                 <h3 className="home-blueprint__item-title text-[color:var(--bp-ink-dark)]">
                   {industry.name}
@@ -480,7 +566,7 @@ export function HomePage() {
             ))}
           </div>
 
-          <div className="mt-14 border-2 border-[color:var(--bp-rule-dark-strong)] bg-[color:var(--bp-paper)] p-8 text-[color:var(--bp-ink-light)] sm:p-10">
+          <div className="home-blueprint__frame bp-cta-sheet mt-14 border-2 border-[color:var(--bp-rule-dark-strong)] bg-[color:var(--bp-paper)] p-8 text-[color:var(--bp-ink-light)] sm:p-10">
             <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
               <div className="max-w-2xl space-y-2">
                 <h2 className="home-blueprint__section-head text-[color:var(--bp-ink-light)]">

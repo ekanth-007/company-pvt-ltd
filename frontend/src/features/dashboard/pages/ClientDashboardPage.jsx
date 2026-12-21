@@ -44,7 +44,6 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import {
   CLIENT_NAV_ITEMS,
   getPortalNavigation,
-  getPortalNotificationsPath,
   getPortalProfilePath,
 } from '@/lib/constants/navigation';
 import { PORTALS } from '@/lib/constants/roles';
@@ -178,8 +177,6 @@ export function ClientDashboardPage({ user = null, isLoading = false }) {
       <PortalShellBanner
         title="Client Dashboard"
         subtitle="Client-visible engagement workspace for project progress, milestones, shared deliverables, quotations, invoices, approvals, and support."
-        portalBadge="Client-Visible Workspace"
-        badgeVariant="success"
         phaseBadge="Phase 8 Client Portal"
         user={user}
         isLoading={isLoading}
@@ -192,11 +189,6 @@ export function ClientDashboardPage({ user = null, isLoading = false }) {
             ? 'Configure VITE_CLIENT_DASHBOARD_ENDPOINT once the client portal API is approved. No simulated milestone figures are displayed.'
             : undefined
         }
-        primaryAction={{
-          label: 'Notifications',
-          to: getPortalNotificationsPath(PORTALS.CLIENT),
-          icon: Bell,
-        }}
         secondaryAction={{
           label: 'Profile',
           to: getPortalProfilePath(PORTALS.CLIENT),

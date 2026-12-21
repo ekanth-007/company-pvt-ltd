@@ -1,5 +1,13 @@
 import { Link } from 'react-router-dom';
-import { CalendarCheck, Clock, Loader2, Lock } from 'lucide-react';
+import {
+  CalendarCheck,
+  CheckCircle2,
+  Clock,
+  Loader2,
+  Lock,
+  ShieldAlert,
+  ShieldCheck,
+} from 'lucide-react';
 import { Alert } from '@/components/feedback/Alert';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { ErrorState } from '@/components/feedback/ErrorState';
@@ -18,14 +26,36 @@ import {
   getEmployeeConfig,
 } from '@/features/employee/services/employeeService';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { formatDate, formatDateTime } from '@/lib/utils/formatters';
+
+function statusBadgeVariant(status) {
+  switch (String(status || '').toUpperCase()) {
+    case 'PRESENT':
+    case 'APPROVED':
+    case 'CHECKED_IN':
+    case 'CHECKED_OUT':
+      return 'success';
+    case 'LATE':
+    case 'PENDING':
+      return 'warning';
+    case 'ABSENT':
+    case 'REJECTED':
+    case 'REVOKED':
+    case 'EXPIRED':
+      return 'danger';
+    default:
+      return 'neutral';
+  }
+}
 
 /**
  * Employee Attendance page (`/employee/attendance`).
- * Strictly gated: controls remain non-operational with an explicit "Backend Policy & API Pending"
- * state until backend attendance endpoints and HR policy rules are confirmed.
+ * Preserves policy-gating when backend policy/endpoint is unconfirmed, and renders
+ * Today's status, Check-in/Check-out, Late Login Approval, Monthly Summary, Calendar,
+ * and Denied Login Attempts once backend policy is active.
  */
 export function EmployeeAttendancePage() {
-  useDocumentTitle('Attendance');
+  useDocumentTitle('My Attendance');
   const { toast } = useToast();
   const { hasAttendanceContract } = getEmployeeConfig();
   const attendanceQuery = useEmployeeAttendance();
@@ -47,14 +77,67 @@ export function EmployeeAttendancePage() {
   const canCheckIn = policyConfirmed && Boolean(data?.capabilities?.canCheckIn);
   const canCheckOut = policyConfirmed && Boolean(data?.capabilities?.canCheckOut);
 
+  const summary = data?.summary || {};
+  const todayRec = summary.todayRecord || null;
+  const lateApproval = summary.lateApproval || null;
+  const monthlySummary = summary.monthlySummary || null;
+  const calendarDays = Array.isArray(summary.calendarDays) ? summary.calendarDays : [];
+  const deniedAttempts = Array.isArray(summary.deniedAttempts) ? summary.deniedAttempts : [];
+  const policy = summary.policy || null;
+
   const columns = [
-    { key: 'date', header: 'Date' },
-    { key: 'checkIn', header: 'Check In' },
-    { key: 'checkOut', header: 'Check Out' },
+    { key: 'date', header: 'Date', render: (row) => formatDate(row.date) },
+    {
+      key: 'checkInAt',
+      header: 'Check In',
+      render: (row) =>
+        row.checkInAt ? formatDateTime(row.checkInAt) : row.checkIn || '—',
+    },
+    {
+      key: 'checkOutAt',
+      header: 'Check Out',
+      render: (row) =>
+        row.checkOutAt ? formatDateTime(row.checkOutAt) : row.checkOut || 'Open / Pending',
+    },
+    {
+      key: 'workingDurationLabel',
+      header: 'Working Duration',
+      render: (row) => row.workingDurationLabel || '—',
+    },
     {
       key: 'status',
-      header: 'Status',
-      render: (row) => <Badge variant="neutral">{row.status || '—'}</Badge>,
+      header: 'Attendance Type',
+      render: (row) => (
+        <Badge variant={statusBadgeVariant(row.status)}>{row.status || '—'}</Badge>
+      ),
+    },
+  ];
+
+  const deniedColumns = [
+    {
+      key: 'attemptedAt',
+      header: 'Attempted Time',
+      render: (row) => formatDateTime(row.attemptedAt),
+    },
+    {
+      key: 'attendanceDate',
+      header: 'Date',
+      render: (row) => formatDate(row.attendanceDate),
+    },
+    {
+      key: 'rejectionReason',
+      header: 'Reason',
+      render: (row) => <Badge variant="danger">{row.rejectionReason || 'LATE_LOGIN'}</Badge>,
+    },
+    { key: 'ipAddress', header: 'IP Address', render: (row) => row.ipAddress || '—' },
+    {
+      key: 'deviceInfo',
+      header: 'Device',
+      render: (row) => (
+        <span className="line-clamp-1 max-w-[220px] text-xs text-ink-muted">
+          {row.deviceInfo || '—'}
+        </span>
+      ),
     },
   ];
 
@@ -69,11 +152,16 @@ export function EmployeeAttendancePage() {
             <Badge variant={policyConfirmed ? 'success' : 'warning'}>
               {policyConfirmed ? 'Policy Active' : 'Backend Policy & API Pending'}
             </Badge>
+            {policyConfirmed && policy ? (
+              <Badge variant="neutral">
+                Cutoff: 10:00 AM ({policy.timezone || 'Asia/Kolkata'})
+              </Badge>
+            ) : null}
           </div>
           <h1 className="type-page-title">Attendance</h1>
           <p className="max-w-2xl text-sm text-ink-muted">
-            Daily check-in, check-out, and shift attendance logs governed by backend HR policy
-            rules.
+            Automatic attendance recorded by server login time, daily check-out, late login
+            approval status, monthly summary, and denied login history.
           </p>
         </div>
 
@@ -89,6 +177,75 @@ export function EmployeeAttendancePage() {
         </Alert>
       ) : null}
 
+      {policyConfirmed ? (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <Card className="lg:col-span-2">
+            <CardHeader className="pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <CardTitle className="text-base">Today&apos;s Attendance</CardTitle>
+                  <CardDescription>
+                    {summary.workDate ? `Work Date: ${formatDate(summary.workDate)}` : 'Current Shift'}
+                  </CardDescription>
+                </div>
+                <Badge variant={statusBadgeVariant(todayRec?.status || summary.currentStatus)}>
+                  {todayRec?.status || summary.currentStatus || 'NOT_CHECKED_IN'}
+                </Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
+              <div>
+                <p className="text-xs text-ink-muted">Status</p>
+                <p className="font-semibold text-navy-950">
+                  {summary.currentStatus || 'NOT_CHECKED_IN'}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-ink-muted">Attendance Type</p>
+                <p className="font-semibold text-navy-950">{todayRec?.status || '—'}</p>
+              </div>
+              <div>
+                <p className="text-xs text-ink-muted">Check-in Time</p>
+                <p className="font-semibold text-navy-950">
+                  {todayRec?.checkInAt ? formatDateTime(todayRec.checkInAt) : '—'}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-ink-muted">Check-out Time</p>
+                <p className="font-semibold text-navy-950">
+                  {todayRec?.checkOutAt ? formatDateTime(todayRec.checkOutAt) : 'Not checked out'}
+                </p>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="text-base">Late Login Approval</CardTitle>
+                <Badge variant={statusBadgeVariant(lateApproval?.status)}>
+                  {lateApproval?.status || 'NONE'}
+                </Badge>
+              </div>
+              <CardDescription>Admin authorization status for today</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-1.5 text-sm">
+              <p className="text-xs text-ink-muted">Reason / Note</p>
+              <p className="font-medium text-ink-primary">
+                {lateApproval?.revokedReason ||
+                  lateApproval?.reason ||
+                  'No late login approval needed or requested today.'}
+              </p>
+              {lateApproval?.expiresAt ? (
+                <p className="text-xs text-ink-muted">
+                  Valid until: {formatDateTime(lateApproval.expiresAt)}
+                </p>
+              ) : null}
+            </CardContent>
+          </Card>
+        </div>
+      ) : null}
+
       <Card>
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -96,7 +253,7 @@ export function EmployeeAttendancePage() {
               <CardTitle className="text-base">Attendance Actions</CardTitle>
               <CardDescription>
                 {policyConfirmed
-                  ? 'Submit your server-validated check-in or check-out event.'
+                  ? 'Attendance type (PRESENT / LATE) is strictly set by backend server time. Record your check-out when leaving.'
                   : 'Action controls are disabled until backend attendance policy rules are confirmed.'}
               </CardDescription>
             </div>
@@ -104,7 +261,11 @@ export function EmployeeAttendancePage() {
               <Badge variant="neutral" icon={Lock}>
                 Gated — Non-Operational
               </Badge>
-            ) : null}
+            ) : (
+              <Badge variant="internal" icon={ShieldCheck}>
+                Read-Only Status
+              </Badge>
+            )}
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -135,12 +296,85 @@ export function EmployeeAttendancePage() {
               disabled={!canCheckOut || actionMutation.isPending}
               onClick={() => actionMutation.mutate('CHECK_OUT')}
             >
-              <Clock className="h-4 w-4" aria-hidden="true" />
+              <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
               <span>Check Out</span>
             </Button>
           </div>
         </CardContent>
       </Card>
+
+      {policyConfirmed && monthlySummary ? (
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <Card>
+            <CardHeader className="pb-2">
+              <CardDescription>Present Days ({monthlySummary.month})</CardDescription>
+              <CardTitle className="text-2xl text-status-success">
+                {monthlySummary.presentDays ?? 0}
+              </CardTitle>
+            </CardHeader>
+          </Card>
+          <Card>
+            <CardHeader className="pb-2">
+              <CardDescription>Late (Approved)</CardDescription>
+              <CardTitle className="text-2xl text-status-warning">
+                {monthlySummary.lateDays ?? 0}
+              </CardTitle>
+            </CardHeader>
+          </Card>
+          <Card>
+            <CardHeader className="pb-2">
+              <CardDescription>Total Working Time</CardDescription>
+              <CardTitle className="text-2xl text-navy-950">
+                {monthlySummary.totalWorkingLabel || '0h 0m'}
+              </CardTitle>
+            </CardHeader>
+          </Card>
+          <Card>
+            <CardHeader className="pb-2">
+              <CardDescription className="flex items-center gap-1">
+                <ShieldAlert className="h-3.5 w-3.5 text-status-danger" aria-hidden="true" />
+                <span>Denied Login Attempts</span>
+              </CardDescription>
+              <CardTitle className="text-2xl text-status-danger">
+                {monthlySummary.deniedAttemptsCount ?? deniedAttempts.length}
+              </CardTitle>
+            </CardHeader>
+          </Card>
+        </div>
+      ) : null}
+
+      {policyConfirmed && calendarDays.length > 0 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Monthly Attendance Calendar</CardTitle>
+            <CardDescription>Daily attendance overview for {monthlySummary?.month}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-7 gap-2 text-center text-xs">
+              {calendarDays.map((day) => {
+                const variant =
+                  day.status === 'PRESENT'
+                    ? 'border-status-success/40 bg-status-success/10 text-status-success'
+                    : day.status === 'LATE'
+                      ? 'border-status-warning/40 bg-status-warning/10 text-status-warning'
+                      : day.status === 'ABSENT'
+                        ? 'border-status-danger/40 bg-status-danger/10 text-status-danger'
+                        : 'border-surface-border bg-surface-subtle/40 text-ink-muted';
+                return (
+                  <div
+                    key={day.date}
+                    title={`${day.date} (${day.dayOfWeek}): ${day.status}`}
+                    className={`rounded border p-2 ${variant}`}
+                  >
+                    <p className="font-semibold">{day.dayOfMonth}</p>
+                    <p className="truncate text-[10px]">{day.status === 'UPCOMING' || day.status === 'NONE' ? day.dayOfWeek.slice(0, 3) : day.status}</p>
+                  </div>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
 
       {attendanceQuery.isLoading ? (
         <Card>
@@ -167,13 +401,33 @@ export function EmployeeAttendancePage() {
           description="No attendance history or simulated check-in metrics are displayed while backend HR policy rules remain pending."
         />
       ) : (
-        <DataTable
-          columns={columns}
-          data={data?.items || []}
-          caption="Employee attendance log"
-          emptyTitle="No attendance records"
-          emptyDescription="No attendance entries have been recorded for your account yet."
-        />
+        <div className="space-y-6">
+          <DataTable
+            columns={columns}
+            data={data?.items || []}
+            caption="Employee attendance log"
+            emptyTitle="No attendance records"
+            emptyDescription="No attendance entries have been recorded for your account yet."
+          />
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Previous Denied Login Attempts</CardTitle>
+              <CardDescription>
+                Post-10:00 AM login attempts recorded while Admin approval was absent or expired.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <DataTable
+                columns={deniedColumns}
+                data={deniedAttempts}
+                caption="Denied login attempts"
+                emptyTitle="No denied login attempts"
+                emptyDescription="All recent logins complied with the 10:00 AM cutoff or had Admin approval."
+              />
+            </CardContent>
+          </Card>
+        </div>
       )}
     </div>
   );

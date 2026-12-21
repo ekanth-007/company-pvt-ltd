@@ -25,6 +25,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/Select';
+import { openAuthenticatedDownload } from '@/services/api/download';
 import { useEmployeeDocuments } from '@/features/employee/hooks/useEmployeeQueries';
 import {
   API_CONTRACT_PENDING_CODE,
@@ -77,10 +78,18 @@ export function EmployeeDocumentsPage() {
   };
   const isContractPending = docsQuery.error?.code === API_CONTRACT_PENDING_CODE;
 
-  const handleDownload = (doc) => {
+  const handleDownload = async (doc) => {
     if (!doc?.capabilities?.canDownload) return;
     if (doc.downloadUrl) {
-      window.open(doc.downloadUrl, '_blank', 'noopener,noreferrer');
+      try {
+        await openAuthenticatedDownload(doc.downloadUrl, doc.fileName);
+      } catch (err) {
+        toast({
+          title: 'Download failed',
+          description: err?.message || 'Unable to download this document.',
+          variant: 'error',
+        });
+      }
       return;
     }
     toast({
@@ -251,7 +260,7 @@ export function EmployeeDocumentsPage() {
                 <SelectContent>
                   <SelectItem value="ALL">All projects</SelectItem>
                   {projects.map((proj) => (
-                    <SelectItem key={proj.id} value={proj.id}>
+                    <SelectItem key={proj.id} value={String(proj.id)}>
                       {proj.name}
                     </SelectItem>
                   ))}

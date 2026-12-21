@@ -64,32 +64,46 @@ export const quotationLineItemSchema = z
     path: ['unitPriceInput'],
   });
 
-export const quotationFormSchema = z.object({
-  title: nonEmptyString('Quotation title', 2, 160),
-  clientName: nonEmptyString('Client / organization', 2, 160),
-  clientId: optionalShortText('Client ID', 80),
-  contactName: optionalShortText('Contact name', 120),
-  contactEmail: z
-    .string()
-    .trim()
-    .email('Enter a valid contact email address')
-    .optional()
-    .or(z.literal('')),
-  opportunityId: optionalShortText('Opportunity ID', 80),
-  currency: z
-    .string()
-    .trim()
-    .toUpperCase()
-    .refine((val) => QUOTATION_CURRENCIES.includes(val), 'Select a supported currency')
-    .default('INR'),
-  issueDate: optionalIsoDate,
-  validUntil: optionalIsoDate,
-  terms: optionalShortText('Terms & conditions', 4000),
-  internalNotes: optionalShortText('Internal notes', 2000),
-  items: z
-    .array(quotationLineItemSchema)
-    .min(1, 'Add at least one line item before saving the quotation'),
-});
+export const quotationFormSchema = z
+  .object({
+    title: nonEmptyString('Quotation title', 2, 160),
+    clientName: nonEmptyString('Client / organization', 2, 160),
+    clientId: optionalShortText('Client ID', 80),
+    contactName: optionalShortText('Contact name', 120),
+    contactEmail: z
+      .string()
+      .trim()
+      .email('Enter a valid contact email address')
+      .optional()
+      .or(z.literal('')),
+    opportunityId: z
+      .union([z.string(), z.number()])
+      .optional()
+      .transform((val) => {
+        if (val === undefined || val === null) return '';
+        return String(val).trim();
+      })
+      .refine((val) => !val || /^\d+$/.test(val), {
+        message: 'Opportunity ID must be a positive numeric ID',
+      }),
+    currency: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .refine((val) => QUOTATION_CURRENCIES.includes(val), 'Select a supported currency')
+      .default('INR'),
+    issueDate: optionalIsoDate,
+    validUntil: optionalIsoDate,
+    terms: optionalShortText('Terms & conditions', 4000),
+    internalNotes: optionalShortText('Internal notes', 2000),
+    items: z
+      .array(quotationLineItemSchema)
+      .min(1, 'Add at least one line item before saving the quotation'),
+  })
+  .refine((data) => !data.issueDate || !data.validUntil || data.validUntil >= data.issueDate, {
+    message: 'Valid until date cannot be earlier than issue date',
+    path: ['validUntil'],
+  });
 
 export const quotationApprovalSchema = z.object({
   comment: optionalShortText('Approval note', 500),

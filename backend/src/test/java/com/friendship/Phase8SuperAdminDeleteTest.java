@@ -262,6 +262,8 @@ class Phase8SuperAdminDeleteTest {
 
         Organization crmOrg = createOrganization("CRM Delete Org");
         Organization clientOrg = createOrganization("Client Delete Org");
+        Organization paidClientOrg = createOrganization("Paid Client Org");
+        Organization cascadeOrg = createOrganization("Cascade Client Org");
         Enquiry enquiry = createEnquiry("Enquiry To Delete");
         Lead lead = createLead("Lead To Delete");
         Contact contact = createContact(crmOrg, "Contact To Delete");
@@ -273,13 +275,19 @@ class Phase8SuperAdminDeleteTest {
         Task task = createTask(project, "Task To Delete");
         SupportTicket ticket = createTicket(clientOrg, regularUser, "SUP-DEL-1");
         Invoice unpaidInvoice = createInvoice(clientOrg, "INV-UNPAID-1", BigDecimal.ZERO, PaymentStatus.UNPAID);
-        Invoice paidInvoice = createInvoice(clientOrg, "INV-PAID-1", new BigDecimal("500.00"), PaymentStatus.PARTIALLY_PAID);
+        Invoice paidInvoice = createInvoice(paidClientOrg, "INV-PAID-1", new BigDecimal("500.00"), PaymentStatus.PARTIALLY_PAID);
+
+        // Cascade org still has linked project, quotation, ticket, and unpaid invoice when deleted
+        createProject(cascadeOrg, "PRJ-CAS-1", "Cascade Project");
+        createQuotation(cascadeOrg, "QTN-CAS-1");
+        createTicket(cascadeOrg, regularUser, "SUP-CAS-1");
+        createInvoice(cascadeOrg, "INV-CAS-1", BigDecimal.ZERO, PaymentStatus.UNPAID);
 
         Payment payment = new Payment();
         payment.setReceiptNumber("RCPT-DEL-1");
         payment.setReferenceNumber("REF-DEL-1");
         payment.setInvoice(paidInvoice);
-        payment.setOrganization(clientOrg);
+        payment.setOrganization(paidClientOrg);
         payment.setPaidAt(Instant.now());
         payment.setAmount(new BigDecimal("500.00"));
         payment.setCurrency("INR");
@@ -300,6 +308,12 @@ class Phase8SuperAdminDeleteTest {
                         .header("Authorization", "Bearer " + superToken))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("CANNOT_DELETE_PAID_INVOICE"));
+
+        // Guardrail 3: Cannot delete organization with recorded payments
+        mockMvc.perform(delete("/api/clients/" + paidClientOrg.getId())
+                        .header("Authorization", "Bearer " + superToken))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("CANNOT_DELETE_CLIENT_WITH_PAYMENTS"));
 
         // Succeed on all deletable resources
         mockMvc.perform(delete("/api/crm/enquiries/" + enquiry.getId()).header("Authorization", "Bearer " + superToken))
@@ -328,6 +342,8 @@ class Phase8SuperAdminDeleteTest {
                 .andExpect(status().isOk());
         mockMvc.perform(delete("/api/clients/" + clientOrg.getId()).header("Authorization", "Bearer " + superToken))
                 .andExpect(status().isOk());
+        mockMvc.perform(delete("/api/clients/" + cascadeOrg.getId()).header("Authorization", "Bearer " + superToken))
+                .andExpect(status().isOk());
         mockMvc.perform(delete("/api/admin/users/" + regularUser.getId()).header("Authorization", "Bearer " + superToken))
                 .andExpect(status().isOk());
 
@@ -346,9 +362,22 @@ class Phase8SuperAdminDeleteTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(0));
 
-        assertThat(userRepository.findByIdAndDeletedAtIsNull(regularUser.getId())).isEmpty();
-        assertThat(supportTicketRepository.findById(ticket.getId())).isEmpty();
+        // Verify every deleted record is physically removed from the database
+        assertThat(enquiryRepository.findById(enquiry.getId())).isEmpty();
+        assertThat(leadRepository.findById(lead.getId())).isEmpty();
+        assertThat(contactRepository.findById(contact.getId())).isEmpty();
+        assertThat(opportunityRepository.findById(opp.getId())).isEmpty();
         assertThat(contractRepository.findById(contract.getId())).isEmpty();
+        assertThat(quotationRepository.findById(quotation.getId())).isEmpty();
+        assertThat(documentRepository.findById(doc.getId())).isEmpty();
+        assertThat(taskRepository.findById(task.getId())).isEmpty();
+        assertThat(projectRepository.findById(project.getId())).isEmpty();
+        assertThat(supportTicketRepository.findById(ticket.getId())).isEmpty();
+        assertThat(invoiceRepository.findById(unpaidInvoice.getId())).isEmpty();
+        assertThat(organizationRepository.findById(crmOrg.getId())).isEmpty();
+        assertThat(organizationRepository.findById(clientOrg.getId())).isEmpty();
+        assertThat(organizationRepository.findById(cascadeOrg.getId())).isEmpty();
+        assertThat(userRepository.findById(regularUser.getId())).isEmpty();
     }
 
     private User createUser(String fullName, String email, String rawPassword, RoleCode roleCode) {

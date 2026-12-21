@@ -18,3 +18,13 @@ export const PORTALS = Object.freeze({
   EMPLOYEE: 'EMPLOYEE',
   CLIENT: 'CLIENT',
 });
+
+export const ROLE_LABELS = Object.freeze({
+  [ROLES.SUPER_ADMIN]: 'Super Admin',
+  [ROLES.ADMIN]: 'Admin',
+  [ROLES.SALES_MANAGER]: 'Sales Manager',
+  [ROLES.PROJECT_MANAGER]: 'Project Manager',
+  [ROLES.DEVELOPER]: 'Developer',
+  [ROLES.EMPLOYEE]: 'Employee',
+  [ROLES.CLIENT]: 'Client',
+});

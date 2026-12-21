@@ -11,16 +11,25 @@ import com.friendship.dto.response.QuotationDto.QuotationLineItemDto;
 import com.friendship.dto.response.QuotationDto.QuotationVersionDto;
 import com.friendship.entity.ClientContact;
 import com.friendship.entity.Contract;
+import com.friendship.entity.Invoice;
 import com.friendship.entity.Organization;
+import com.friendship.entity.Payment;
+import com.friendship.entity.Project;
 import com.friendship.entity.Quotation;
 import com.friendship.entity.QuotationItem;
 import com.friendship.entity.QuotationVersion;
 import com.friendship.enums.ContractStatus;
 import com.friendship.enums.PaymentStatus;
+import com.friendship.enums.ProjectStatus;
 import com.friendship.enums.QuotationStatus;
+import com.friendship.service.impl.ProjectPaymentSummaryHelper;
+import com.friendship.service.impl.ProjectPaymentSummaryHelper.ProjectPaymentSummary;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -175,7 +184,28 @@ public class SalesMapper {
             List<Contract> contracts,
             List<Quotation> quotations
     ) {
-        ClientRelationshipSummaryDto summary = buildRelationshipSummary(contacts, contracts, quotations);
+        return toClientDto(org, contacts, contracts, quotations, List.of(), Map.of(), List.of(), List.of());
+    }
+
+    public ClientDto toClientDto(
+            Organization org,
+            List<ClientContact> contacts,
+            List<Contract> contracts,
+            List<Quotation> quotations,
+            List<Project> projects,
+            Map<Long, ProjectPaymentSummary> projectSummaries,
+            List<Invoice> invoices,
+            List<Payment> payments
+    ) {
+        ClientRelationshipSummaryDto summary = buildRelationshipSummary(
+                contacts,
+                contracts,
+                quotations,
+                projects,
+                projectSummaries,
+                invoices,
+                payments
+        );
         List<ClientContactDto> contactDtos = contacts.stream().map(this::toClientContactDto).toList();
         List<ContractDto> contractDtos = contracts.stream().map(c -> toContractDto(c, true)).toList();
         List<LinkedQuotationDto> quotationDtos = quotations.stream()
@@ -223,24 +253,150 @@ public class SalesMapper {
             List<Contract> contracts,
             List<Quotation> quotations
     ) {
+        return buildRelationshipSummary(contacts, contracts, quotations, 0);
+    }
+
+    public ClientRelationshipSummaryDto buildRelationshipSummary(
+            List<ClientContact> contacts,
+            List<Contract> contracts,
+            List<Quotation> quotations,
+            int activeProjectsCount
+    ) {
+        return buildRelationshipSummaryInternal(
+                contacts,
+                contracts,
+                quotations,
+                activeProjectsCount,
+                List.of(),
+                Map.of(),
+                List.of(),
+                List.of()
+        );
+    }
+
+    public ClientRelationshipSummaryDto buildRelationshipSummary(
+            List<ClientContact> contacts,
+            List<Contract> contracts,
+            List<Quotation> quotations,
+            List<Project> projects,
+            Map<Long, ProjectPaymentSummary> projectSummaries,
+            List<Invoice> invoices,
+            List<Payment> payments
+    ) {
+        int activeProjectsCount = (int) projects.stream()
+                .filter(p -> p.getStatus() == ProjectStatus.PLANNING || p.getStatus() == ProjectStatus.ACTIVE)
+                .count();
+        return buildRelationshipSummaryInternal(
+                contacts,
+                contracts,
+                quotations,
+                activeProjectsCount,
+                projects,
+                projectSummaries != null ? projectSummaries : Map.of(),
+                invoices != null ? invoices : List.of(),
+                payments != null ? payments : List.of()
+        );
+    }
+
+    private ClientRelationshipSummaryDto buildRelationshipSummaryInternal(
+            List<ClientContact> contacts,
+            List<Contract> contracts,
+            List<Quotation> quotations,
+            int activeProjectsCount,
+            List<Project> projects,
+            Map<Long, ProjectPaymentSummary> projectSummaries,
+            List<Invoice> invoices,
+            List<Payment> payments
+    ) {
         int activeContracts = (int) contracts.stream()
                 .filter(c -> c.getStatus() == ContractStatus.ACTIVE || c.getStatus() == ContractStatus.EXPIRING_SOON)
                 .count();
-        BigDecimal totalValue = contracts.stream()
-                .map(Contract::getContractValue)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal billedTotal = contracts.stream()
-                .map(Contract::getBilledAmount)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal outstanding = contracts.stream()
-                .map(Contract::getRemainingAmount)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal totalContractValue = sumAmounts(contracts.stream().map(Contract::getContractValue).toList());
+        BigDecimal contractBilled = sumAmounts(contracts.stream().map(Contract::getBilledAmount).toList());
+        BigDecimal contractRemaining = sumAmounts(contracts.stream().map(Contract::getRemainingAmount).toList());
 
-        String currency = contracts.isEmpty()
-                ? (quotations.isEmpty() ? "INR" : quotations.get(0).getCurrency())
-                : contracts.get(0).getCurrency();
+        List<Invoice> activeInvoices = invoices.stream()
+                .filter(SalesMapper::isBillableInvoice)
+                .toList();
 
-        String paymentStatus = resolveAggregatePaymentStatus(contracts, totalValue, outstanding);
+        Map<Long, List<Invoice>> invoicesByProject = activeInvoices.stream()
+                .filter(inv -> inv.getProject() != null)
+                .collect(Collectors.groupingBy(inv -> inv.getProject().getId()));
+
+        List<Invoice> contractOnlyInvoices = activeInvoices.stream()
+                .filter(inv -> inv.getProject() == null && inv.getContract() != null)
+                .toList();
+        BigDecimal contractInvTotal = sumAmounts(contractOnlyInvoices.stream().map(Invoice::getGrandTotal).toList());
+        BigDecimal contractInvDue = sumAmounts(contractOnlyInvoices.stream().map(Invoice::getBalanceDue).toList());
+        // Avoid double-counting invoices already covered by contract value/billed fields.
+        BigDecimal effectiveContractBilled = contractBilled.max(contractInvTotal);
+        BigDecimal effectiveContractOutstanding = contractRemaining.max(contractInvDue);
+        BigDecimal effectiveContractCommitment = totalContractValue.max(effectiveContractBilled);
+
+        BigDecimal projectBilledTotal = BigDecimal.ZERO;
+        BigDecimal projectOutstandingTotal = BigDecimal.ZERO;
+        BigDecimal projectCommitmentTotal = BigDecimal.ZERO;
+        for (Project project : projects) {
+            ProjectPaymentSummary ps = projectSummaries.get(project.getId());
+            BigDecimal advancePaid = ps != null ? safeAmount(ps.advancePaidAmount()) : BigDecimal.ZERO;
+            BigDecimal totalPaid = ps != null ? safeAmount(ps.paidAmount()) : BigDecimal.ZERO;
+            boolean activeScope = project.getStatus() != ProjectStatus.CANCELLED;
+            BigDecimal budgetRemaining = (activeScope && ps != null && ps.remainingAmount() != null)
+                    ? safeAmount(ps.remainingAmount())
+                    : BigDecimal.ZERO;
+
+            List<Invoice> projInvoices = invoicesByProject.getOrDefault(project.getId(), List.of());
+            BigDecimal projInvTotal = sumAmounts(projInvoices.stream().map(Invoice::getGrandTotal).toList());
+            BigDecimal projInvDue = sumAmounts(projInvoices.stream().map(Invoice::getBalanceDue).toList());
+
+            BigDecimal projOutstanding = budgetRemaining.max(projInvDue);
+            BigDecimal projBilled = projInvTotal.add(advancePaid);
+            BigDecimal projBudget = activeScope ? safeAmount(project.getBudgetAmount()) : BigDecimal.ZERO;
+            BigDecimal projCommitment = projBudget.max(projBilled).max(totalPaid.add(projOutstanding));
+
+            projectBilledTotal = projectBilledTotal.add(projBilled);
+            projectOutstandingTotal = projectOutstandingTotal.add(projOutstanding);
+            projectCommitmentTotal = projectCommitmentTotal.add(projCommitment);
+        }
+
+        List<Invoice> standaloneInvoices = activeInvoices.stream()
+                .filter(inv -> inv.getProject() == null && inv.getContract() == null)
+                .toList();
+        BigDecimal standaloneBilled = sumAmounts(standaloneInvoices.stream().map(Invoice::getGrandTotal).toList());
+        BigDecimal standaloneOutstanding = sumAmounts(standaloneInvoices.stream().map(Invoice::getBalanceDue).toList());
+
+        // ProjectPaymentSummaryHelper already allocates org-level unlinked payments across projects when present.
+        BigDecimal unlinkedPaymentsTotal = projects.isEmpty()
+                ? sumAmounts(payments.stream()
+                        .filter(p -> p.getInvoice() == null && p.getProject() == null)
+                        .filter(p -> ProjectPaymentSummaryHelper.isSettledStatus(p.getStatus()))
+                        .map(ProjectPaymentSummaryHelper::netPaymentAmount)
+                        .toList())
+                : BigDecimal.ZERO;
+
+        BigDecimal billedTotal = effectiveContractBilled
+                .add(projectBilledTotal)
+                .add(standaloneBilled)
+                .add(unlinkedPaymentsTotal)
+                .setScale(2, RoundingMode.HALF_UP);
+        BigDecimal outstanding = effectiveContractOutstanding
+                .add(projectOutstandingTotal)
+                .add(standaloneOutstanding)
+                .setScale(2, RoundingMode.HALF_UP);
+        BigDecimal totalCommitment = effectiveContractCommitment
+                .add(projectCommitmentTotal)
+                .add(standaloneBilled)
+                .add(unlinkedPaymentsTotal)
+                .setScale(2, RoundingMode.HALF_UP);
+
+        String currency = resolveClientCurrency(contracts, activeInvoices, projects, quotations);
+        String paymentStatus = resolveAggregatePaymentStatus(
+                contracts,
+                activeInvoices,
+                totalCommitment,
+                billedTotal,
+                outstanding
+        );
         ClientContact primary = contacts.stream().filter(ClientContact::isPrimary).findFirst()
                 .orElse(contacts.isEmpty() ? null : contacts.get(0));
 
@@ -254,7 +410,7 @@ public class SalesMapper {
         return new ClientRelationshipSummaryDto(
                 activeContracts,
                 contracts.size(),
-                totalValue,
+                totalContractValue,
                 billedTotal,
                 outstanding,
                 paymentStatus,
@@ -263,21 +419,68 @@ public class SalesMapper {
                 primary != null ? primary.getFullName() : null,
                 primary != null ? primary.getEmail() : null,
                 openQuotations,
-                0
+                activeProjectsCount
         );
     }
 
-    private String resolveAggregatePaymentStatus(List<Contract> contracts, BigDecimal totalValue, BigDecimal outstanding) {
-        if (contracts.isEmpty() || totalValue.compareTo(BigDecimal.ZERO) == 0) {
+    private static boolean isBillableInvoice(Invoice inv) {
+        return inv.getPaymentStatus() != PaymentStatus.DRAFT
+                && inv.getPaymentStatus() != PaymentStatus.VOID
+                && inv.getPaymentStatus() != PaymentStatus.CANCELLED;
+    }
+
+    private static BigDecimal safeAmount(BigDecimal value) {
+        return value != null && value.compareTo(BigDecimal.ZERO) > 0 ? value : BigDecimal.ZERO;
+    }
+
+    private static BigDecimal sumAmounts(List<BigDecimal> values) {
+        return values.stream()
+                .filter(Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private String resolveClientCurrency(
+            List<Contract> contracts,
+            List<Invoice> activeInvoices,
+            List<Project> projects,
+            List<Quotation> quotations
+    ) {
+        if (!contracts.isEmpty() && contracts.get(0).getCurrency() != null) {
+            return contracts.get(0).getCurrency();
+        }
+        if (!activeInvoices.isEmpty() && activeInvoices.get(0).getCurrency() != null) {
+            return activeInvoices.get(0).getCurrency();
+        }
+        if (!projects.isEmpty() && projects.get(0).getCurrency() != null) {
+            return projects.get(0).getCurrency();
+        }
+        if (!quotations.isEmpty() && quotations.get(0).getCurrency() != null) {
+            return quotations.get(0).getCurrency();
+        }
+        return "INR";
+    }
+
+    private String resolveAggregatePaymentStatus(
+            List<Contract> contracts,
+            List<Invoice> activeInvoices,
+            BigDecimal totalCommitment,
+            BigDecimal billedTotal,
+            BigDecimal outstanding
+    ) {
+        if (totalCommitment.compareTo(BigDecimal.ZERO) == 0 && outstanding.compareTo(BigDecimal.ZERO) == 0) {
             return "NO_BALANCE";
         }
-        if (contracts.stream().anyMatch(c -> c.getPaymentStatus() == PaymentStatus.OVERDUE)) {
+        boolean hasOverdueContract = contracts.stream().anyMatch(c -> c.getPaymentStatus() == PaymentStatus.OVERDUE);
+        boolean hasOverdueInvoice = activeInvoices.stream()
+                .anyMatch(inv -> inv.getPaymentStatus() == PaymentStatus.OVERDUE
+                        && safeAmount(inv.getBalanceDue()).compareTo(BigDecimal.ZERO) > 0);
+        if (hasOverdueContract || hasOverdueInvoice) {
             return PaymentStatus.OVERDUE.name();
         }
         if (outstanding.compareTo(BigDecimal.ZERO) == 0) {
             return PaymentStatus.PAID.name();
         }
-        if (outstanding.compareTo(totalValue) < 0) {
+        if (outstanding.compareTo(totalCommitment) < 0 || billedTotal.compareTo(BigDecimal.ZERO) > 0) {
             return PaymentStatus.PARTIALLY_PAID.name();
         }
         return PaymentStatus.UNPAID.name();

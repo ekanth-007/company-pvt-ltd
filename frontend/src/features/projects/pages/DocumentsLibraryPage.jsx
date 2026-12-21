@@ -32,6 +32,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/Dialog';
+import { openAuthenticatedDownload } from '@/services/api/download';
 import { Input } from '@/components/ui/Input';
 import { Label } from '@/components/ui/Label';
 import {
@@ -54,6 +55,7 @@ import {
   useDeleteDocumentMutation,
   useDocumentsLibrary,
   useRegisterDocumentMetadataMutation,
+  useToggleDocumentVisibilityMutation,
 } from '@/features/projects/hooks/useProjectQueries';
 import { documentMetadataSchema } from '@/features/projects/schemas/projectSchemas';
 import {
@@ -75,6 +77,7 @@ function hasDocumentWritePermission(user) {
   return (
     normalized.has('*') ||
     normalized.has('all') ||
+    normalized.has('projects:write') ||
     normalized.has('documents:write') ||
     normalized.has('documents:create')
   );
@@ -99,6 +102,7 @@ export function DocumentsLibraryPage() {
   const [registerOpen, setRegisterOpen] = React.useState(false);
   const [previewDoc, setPreviewDoc] = React.useState(null);
   const [downloadingId, setDownloadingId] = React.useState(null);
+  const [selectedFile, setSelectedFile] = React.useState(null);
 
   const documentsQuery = useDocumentsLibrary({
     search: search.trim(),
@@ -111,6 +115,7 @@ export function DocumentsLibraryPage() {
 
   const registerMutation = useRegisterDocumentMetadataMutation();
   const deleteDocumentMutation = useDeleteDocumentMutation();
+  const toggleVisibilityMutation = useToggleDocumentVisibilityMutation();
   const data = documentsQuery.data;
   const items = data?.items || [];
   const clientVisibleItems = data?.clientVisibleItems || [];
@@ -128,6 +133,7 @@ export function DocumentsLibraryPage() {
     handleSubmit,
     reset,
     setError,
+    setValue,
     formState: { errors },
   } = useForm({
     resolver: zodResolver(documentMetadataSchema),
@@ -148,12 +154,38 @@ export function DocumentsLibraryPage() {
 
   const onRegisterDocument = async (values) => {
     try {
-      await registerMutation.mutateAsync(values);
+      if (selectedFile && !values.projectId) {
+        setError('projectId', {
+          type: 'manual',
+          message: 'Select a linked project when uploading a physical file.',
+        });
+        toast({
+          title: 'Project required for file upload',
+          description: 'Please select a Linked Project before uploading a file.',
+          variant: 'error',
+        });
+        return;
+      }
+      if (selectedFile && values.projectId) {
+        const fd = new FormData();
+        fd.append('file', selectedFile);
+        fd.append('projectId', String(values.projectId));
+        if (values.title) fd.append('title', values.title.trim());
+        if (values.category) fd.append('category', values.category);
+        if (values.version) fd.append('version', values.version);
+        if (values.visibilityScope) fd.append('visibilityScope', values.visibilityScope);
+        if (values.description) fd.append('description', values.description);
+        if (values.internalNotes) fd.append('internalNotes', values.internalNotes);
+        await registerMutation.mutateAsync(fd);
+      } else {
+        await registerMutation.mutateAsync(values);
+      }
       toast({
-        title: 'Document metadata registered',
+        title: selectedFile && values.projectId ? 'Document file uploaded' : 'Document metadata registered',
         description: `${values.title} added with ${getVisibilityScopeMeta(values.visibilityScope).label} scope.`,
         variant: 'success',
       });
+      setSelectedFile(null);
       reset();
       setRegisterOpen(false);
     } catch (err) {
@@ -174,8 +206,8 @@ export function DocumentsLibraryPage() {
     setDownloadingId(doc.id);
     try {
       const result = await requestDocumentDownload(doc);
-      if (result.url && typeof window !== 'undefined') {
-        window.open(result.url, '_blank', 'noopener,noreferrer');
+      if (result.url) {
+        await openAuthenticatedDownload(result.url, result.fileName);
       }
       toast({
         title: 'Document download ready',
@@ -257,6 +289,11 @@ export function DocumentsLibraryPage() {
       render: (row) => {
         const canPreview = Boolean(row.capabilities?.canPreview);
         const canDownload = Boolean(row.capabilities?.canDownload);
+        const canToggleVisibility = Boolean(row.capabilities?.canToggleVisibility);
+        const nextVisibility =
+          String(row.visibilityScope || '').toUpperCase() === 'CLIENT_VISIBLE'
+            ? 'INTERNAL_ONLY'
+            : 'CLIENT_VISIBLE';
         return (
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -281,6 +318,35 @@ export function DocumentsLibraryPage() {
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{downloadingId === row.id ? 'Preparing...' : 'Download'}</span>
             </Button>
+            {canToggleVisibility ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={toggleVisibilityMutation.isPending}
+                onClick={async () => {
+                  try {
+                    await toggleVisibilityMutation.mutateAsync({
+                      id: row.id,
+                      visibilityScope: nextVisibility,
+                    });
+                    toast({
+                      title: 'Visibility updated',
+                      description: `Moved to ${getVisibilityScopeMeta(nextVisibility).label}.`,
+                      variant: 'success',
+                    });
+                  } catch (err) {
+                    toast({
+                      title: 'Unable to update visibility',
+                      description: err?.message || 'Permission or validation error.',
+                      variant: 'error',
+                    });
+                  }
+                }}
+              >
+                {nextVisibility === 'CLIENT_VISIBLE' ? 'Share with Client' : 'Make Internal'}
+              </Button>
+            ) : null}
             <SuperAdminDeleteButton
               entityLabel="document"
               itemName={row.title || row.fileName}
@@ -328,6 +394,21 @@ export function DocumentsLibraryPage() {
             </DialogHeader>
 
             <form noValidate onSubmit={handleSubmit(onRegisterDocument)} className="space-y-4">
+              <FormField id="lib-doc-upload-file" label="Upload File (Optional)">
+                <Input
+                  id="lib-doc-upload-file"
+                  type="file"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0] || null;
+                    setSelectedFile(file);
+                    if (file) {
+                      setValue('fileName', file.name, { shouldValidate: true });
+                      setValue('mimeType', file.type || 'application/octet-stream');
+                    }
+                  }}
+                />
+              </FormField>
+
               <div className="grid gap-3 sm:grid-cols-2">
                 <FormField
                   id="lib-doc-title"
@@ -418,7 +499,7 @@ export function DocumentsLibraryPage() {
                         <SelectContent>
                           <SelectItem value="NONE">General / No project</SelectItem>
                           {projectOptions.map((prj) => (
-                            <SelectItem key={prj.id} value={prj.id}>
+                            <SelectItem key={prj.id} value={String(prj.id)}>
                               {prj.name}
                             </SelectItem>
                           ))}

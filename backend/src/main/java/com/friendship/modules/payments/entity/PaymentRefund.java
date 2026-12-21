@@ -11,6 +11,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import java.math.BigDecimal;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -54,4 +55,11 @@ public class PaymentRefund extends BaseAuditEntity {
 
     @Column(name = "initiated_by_user_id")
     private Long initiatedByUserId;
+
+    @Column(name = "idempotency_key", unique = true, length = 120)
+    private String idempotencyKey;
+
+    @Version
+    @Column(nullable = false)
+    private long version = 0L;
 }

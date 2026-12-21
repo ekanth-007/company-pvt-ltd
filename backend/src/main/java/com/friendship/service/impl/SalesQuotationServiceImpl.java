@@ -14,6 +14,7 @@ import com.friendship.entity.Organization;
 import com.friendship.entity.Quotation;
 import com.friendship.entity.QuotationVersion;
 import com.friendship.entity.User;
+import com.friendship.enums.NotificationSeverity;
 import com.friendship.enums.OrganizationStatus;
 import com.friendship.enums.PaymentStatus;
 import com.friendship.enums.QuotationStatus;
@@ -25,6 +26,7 @@ import com.friendship.repository.OrganizationRepository;
 import com.friendship.repository.QuotationRepository;
 import com.friendship.repository.QuotationVersionRepository;
 import com.friendship.security.SecurityUtils;
+import com.friendship.service.NotificationService;
 import com.friendship.service.SalesQuotationService;
 import com.friendship.util.CodeGenerator;
 import jakarta.persistence.criteria.Predicate;
@@ -61,6 +63,7 @@ public class SalesQuotationServiceImpl implements SalesQuotationService {
     private final CrmLookupHelper helper;
     private final ObjectMapper objectMapper;
     private final AppProperties appProperties;
+    private final NotificationService notificationService;
     private final ObjectProvider<JavaMailSender> mailSenderProvider;
 
     @Override
@@ -302,6 +305,21 @@ public class SalesQuotationServiceImpl implements SalesQuotationService {
         Quotation saved = quotationRepository.save(quotation);
         sendQuotationEmailBestEffort(saved, targetEmail, request != null ? request.message() : null);
 
+        if (saved.getOrganization() != null) {
+            notificationService.notifyOrganizationClients(
+                    saved.getOrganization().getId(),
+                    "Quotation shared: " + saved.getQuotationNumber(),
+                    saved.getTitle() + " (" + saved.getCurrency() + " " + saved.getGrandTotal()
+                            + ") is ready for your review.",
+                    "QUOTATION",
+                    NotificationSeverity.INFO,
+                    "QUOTATION",
+                    saved.getId(),
+                    "/client/billing?tab=quotations",
+                    "Review quotation"
+            );
+        }
+
         String note = targetEmail != null ? "Sent quotation to " + targetEmail + "." : "Marked quotation as sent.";
         if (request != null && request.message() != null && !request.message().isBlank()) {
             note = note + " " + request.message().trim();
@@ -320,9 +338,9 @@ public class SalesQuotationServiceImpl implements SalesQuotationService {
     @Transactional
     public void deleteQuotation(Long id, String ipAddress) {
         Quotation quotation = findActiveQuotation(id);
-        quotation.setDeletedAt(Instant.now());
-        quotationRepository.save(quotation);
-        helper.audit("SALES_QUOTATION_DELETED", "QUOTATION", quotation.getId(), ipAddress);
+        quotationRepository.delete(quotation);
+        quotationRepository.flush();
+        helper.audit("SALES_QUOTATION_DELETED", "QUOTATION", id, ipAddress);
     }
 
     private Quotation findActiveQuotation(Long id) {
@@ -373,7 +391,14 @@ public class SalesQuotationServiceImpl implements SalesQuotationService {
         quotation.setCurrency(request.currency() != null && !request.currency().isBlank()
                 ? request.currency().trim().toUpperCase()
                 : "INR");
-        quotation.setIssueDate(request.issueDate() != null ? request.issueDate() : LocalDate.now());
+        LocalDate issueDate = request.issueDate() != null ? request.issueDate() : LocalDate.now();
+        if (request.validUntil() != null && request.validUntil().isBefore(issueDate)) {
+            throw new BusinessRuleException(
+                    "INVALID_QUOTATION_DATES",
+                    "Valid until date cannot be earlier than issue date."
+            );
+        }
+        quotation.setIssueDate(issueDate);
         quotation.setValidUntil(request.validUntil());
         quotation.setTerms(helper.trimToNull(request.terms()));
         quotation.setInternalNotes(helper.trimToNull(request.internalNotes()));
@@ -429,6 +454,7 @@ public class SalesQuotationServiceImpl implements SalesQuotationService {
                 "canEdit", writable && (s == QuotationStatus.DRAFT || s == QuotationStatus.PENDING_APPROVAL),
                 "canSubmitForApproval", writable && s == QuotationStatus.DRAFT,
                 "canApprove", writable && s == QuotationStatus.PENDING_APPROVAL,
+                "canReject", writable && (s == QuotationStatus.PENDING_APPROVAL || s == QuotationStatus.SENT),
                 "canSend", writable && (s == QuotationStatus.APPROVED || s == QuotationStatus.SENT),
                 "hasVersionHistory", true
         );

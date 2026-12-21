@@ -33,7 +33,7 @@ export function CaseStudyDetailPage() {
           icon={FileText}
           title="Case study template not found"
           description="The requested case study slug does not match an available template. Browse our active case study templates or contact our team."
-          className="rounded-none border-[color:var(--bp-rule-dark-strong)] bg-[color:var(--bp-whiteprint)]"
+          className="border-[color:var(--bp-rule-dark-strong)] bg-[color:var(--bp-whiteprint)]"
           action={
             <div className="flex flex-wrap justify-center gap-3">
               <Button asChild variant="primary">
@@ -100,7 +100,7 @@ export function CaseStudyDetailPage() {
         <Alert
           variant="warning"
           title={caseStudy.templateLabel}
-          className="rounded-none border-[color:var(--bp-rule-dark-strong)] bg-[color:var(--bp-whiteprint-alt)] text-[color:var(--bp-ink-dark)]"
+          className="border-[color:var(--bp-rule-dark-strong)] bg-[color:var(--bp-whiteprint-alt)] text-[color:var(--bp-ink-dark)]"
         >
           This document is an illustrative solution template outlining Friendship&apos;s engineering
           approach and deliverables. Specific client names and production metrics are added only with
@@ -149,7 +149,7 @@ export function CaseStudyDetailPage() {
               {caseStudy.architectureApproach.map((step) => (
                 <li key={step} className="flex items-start gap-2.5">
                   <Layers
-                    className="mt-0.5 h-4 w-4 shrink-0 text-[color:var(--bp-accent-signal)]"
+                    className="mt-0.5 h-4 w-4 shrink-0 text-[color:var(--color-primary)]"
                     aria-hidden="true"
                   />
                   <span>{step}</span>
@@ -177,7 +177,7 @@ export function CaseStudyDetailPage() {
               {caseStudy.deliverables.map((deliverable) => (
                 <li key={deliverable} className="flex items-start gap-2.5">
                   <CheckCircle2
-                    className="mt-0.5 h-4 w-4 shrink-0 text-[color:var(--bp-accent-signal)]"
+                    className="mt-0.5 h-4 w-4 shrink-0 text-[color:var(--color-primary)]"
                     aria-hidden="true"
                   />
                   <span>{deliverable}</span>

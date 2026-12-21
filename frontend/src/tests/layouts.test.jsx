@@ -92,8 +92,30 @@ describe('Layout shells and responsive role-aware navigation', () => {
 
     renderWithRouter(['/admin']);
 
-    expect(await screen.findByRole('heading', { name: 'Admin Dashboard' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Sales Manager Dashboard' })
+    ).toBeInTheDocument();
+    expect(screen.getAllByText('Sales Manager Portal').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByRole('link', { name: 'CRM & Leads' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Users & Roles' })).not.toBeInTheDocument();
+  });
+
+  it('renders role-matched portal and dashboard names for PROJECT_MANAGER', async () => {
+    mockAuthenticatedSession({
+      id: 'u-pm',
+      name: 'Siddharth Rao',
+      email: 'siddharth@friendship.example',
+      role: ROLES.PROJECT_MANAGER,
+    });
+
+    renderWithRouter(['/admin']);
+
+    expect(
+      await screen.findByRole('heading', { name: 'Project Manager Dashboard' })
+    ).toBeInTheDocument();
+    expect(screen.getAllByText('Project Manager Portal').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('Project Delivery')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Projects' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Users & Roles' })).not.toBeInTheDocument();
   });
 
@@ -143,8 +165,53 @@ describe('Layout shells and responsive role-aware navigation', () => {
     renderWithRouter(['/client']);
 
     expect(await screen.findByRole('heading', { name: 'Client Dashboard' })).toBeInTheDocument();
-    expect(screen.getAllByText('Client-Visible Workspace').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('Dedicated Client Workspace')).toBeInTheDocument();
+    expect(screen.getByText('Client-Visible Data Scope')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Shared Deliverables' })).toBeInTheDocument();
     expect(screen.getByTitle('Notifications')).toHaveAttribute('href', '/client/notifications');
+  });
+
+  it('shows a blinking green dot on the header notification bell when unread updates exist and hides it when 0', async () => {
+    vi.stubEnv('VITE_AUTH_ME_ENDPOINT', '/auth/me');
+    vi.stubEnv('VITE_ADMIN_NOTIFICATIONS_ENDPOINT', '/notifications');
+
+    let unreadCount = 3;
+    vi.spyOn(http, 'get').mockImplementation(async (url) => {
+      if (url === '/auth/me') {
+        return {
+          data: {
+            user: {
+              id: 'u-admin-dot',
+              name: 'Asha Admin',
+              email: 'asha@friendship.example',
+              role: ROLES.ADMIN,
+            },
+          },
+        };
+      }
+      if (url === '/notifications/unread-count') {
+        return { data: { unreadCount } };
+      }
+      return { data: {} };
+    });
+
+    const { unmount } = renderWithRouter(['/admin']);
+
+    const dot = await screen.findByTestId('notifications-unread-dot');
+    expect(dot).toBeInTheDocument();
+    expect(dot.innerHTML).toContain('animate-ping');
+    expect(dot.innerHTML).toContain('bg-emerald-');
+    expect(screen.getByTitle('Notifications (3 unread)')).toHaveAttribute(
+      'href',
+      '/admin/notifications'
+    );
+
+    unmount();
+
+    unreadCount = 0;
+    renderWithRouter(['/admin']);
+    expect(await screen.findByRole('heading', { name: 'Admin Dashboard' })).toBeInTheDocument();
+    expect(screen.queryByTestId('notifications-unread-dot')).not.toBeInTheDocument();
+    expect(screen.getByTitle('Notifications')).toHaveAttribute('href', '/admin/notifications');
   });
 });

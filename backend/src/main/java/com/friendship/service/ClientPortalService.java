@@ -5,6 +5,7 @@ import com.friendship.dto.request.BillingRequests.ClientPaymentSubmissionRequest
 import com.friendship.dto.request.ClientRequests.ApprovalCreateRequest;
 import com.friendship.dto.request.ClientRequests.ApprovalDecisionRequest;
 import com.friendship.dto.request.ClientRequests.ClientProfileUpdateRequest;
+import com.friendship.dto.request.CompanyWorkflowRequests.ProjectCompleteRequest;
 import com.friendship.dto.response.ClientCommercialResponses.ClientApprovalDto;
 import com.friendship.dto.response.ClientCommercialResponses.ClientContractViewDto;
 import com.friendship.dto.response.ClientCommercialResponses.ClientInvoiceViewDto;
@@ -16,6 +17,7 @@ import com.friendship.dto.response.ClientPortalResponses.ClientProjectDetailResp
 import com.friendship.dto.response.ClientPortalResponses.ClientProjectSummaryDto;
 import com.friendship.dto.response.ClientPortalResponses.ClientDocumentViewDto;
 import com.friendship.dto.response.CrmDetailResponse;
+import com.friendship.service.ClientManagementService.ContractDownload;
 import com.friendship.service.ProjectDeliveryService.DocumentDownload;
 import java.util.Map;
 
@@ -62,6 +64,8 @@ public interface ClientPortalService {
             Integer pageSize
     );
 
+    ContractDownload downloadClientContract(Long id);
+
     Map<String, Object> listInvoices(
             String search,
             String paymentStatus,
@@ -105,4 +109,6 @@ public interface ClientPortalService {
     CrmDetailResponse<ClientApprovalDto> createApprovalRequest(ApprovalCreateRequest request, String ipAddress);
 
     Map<String, Object> submitClientApprovalDecision(Long id, ApprovalDecisionRequest request, String ipAddress);
+
+    ClientQuotationViewDto decideQuotation(Long id, String decision, String note, String ipAddress);
 }

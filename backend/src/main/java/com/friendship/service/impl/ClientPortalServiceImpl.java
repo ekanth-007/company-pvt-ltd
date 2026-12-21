@@ -9,6 +9,7 @@ import com.friendship.dto.response.ClientCommercialResponses.ClientApprovalDto;
 import com.friendship.dto.response.ClientCommercialResponses.ClientContractViewDto;
 import com.friendship.dto.response.ClientCommercialResponses.ClientInvoiceViewDto;
 import com.friendship.dto.response.ClientCommercialResponses.ClientPaymentRecordDto;
+import com.friendship.dto.response.ClientCommercialResponses.ClientProjectPaymentBalanceDto;
 import com.friendship.dto.response.ClientCommercialResponses.ClientQuotationViewDto;
 import com.friendship.dto.response.ClientPortalResponses.ClientDashboardResponse;
 import com.friendship.dto.response.ClientPortalResponses.ClientDashboardSummaryDto;
@@ -24,17 +25,20 @@ import com.friendship.entity.DeliverableApproval;
 import com.friendship.entity.DocumentRecord;
 import com.friendship.entity.Invoice;
 import com.friendship.entity.Milestone;
+import com.friendship.entity.Opportunity;
 import com.friendship.entity.Organization;
 import com.friendship.entity.OrganizationSetting;
 import com.friendship.entity.Payment;
 import com.friendship.entity.Project;
 import com.friendship.entity.ProjectActivity;
 import com.friendship.entity.Quotation;
+import com.friendship.entity.QuotationVersion;
 import com.friendship.entity.User;
 import com.friendship.enums.ApprovalStatus;
 import com.friendship.enums.ContractStatus;
 import com.friendship.enums.MilestoneStatus;
 import com.friendship.enums.NotificationSeverity;
+import com.friendship.enums.OpportunityStage;
 import com.friendship.enums.PaymentStatus;
 import com.friendship.enums.PortalScope;
 import com.friendship.enums.ProjectStatus;
@@ -46,6 +50,7 @@ import com.friendship.exception.ForbiddenException;
 import com.friendship.exception.ResourceNotFoundException;
 import com.friendship.mapper.AuthMapper;
 import com.friendship.mapper.BillingAndSettingsMapper;
+import com.friendship.modules.payments.service.PaymentGatewayContext;
 import com.friendship.mapper.PortalAndSupportMapper;
 import com.friendship.repository.ContractRepository;
 import com.friendship.repository.DeliverableApprovalRepository;
@@ -54,13 +59,18 @@ import com.friendship.repository.InvoiceItemRepository;
 import com.friendship.repository.InvoiceRepository;
 import com.friendship.repository.MilestoneRepository;
 import com.friendship.repository.NotificationRepository;
+import com.friendship.repository.OpportunityRepository;
 import com.friendship.repository.OrganizationSettingRepository;
 import com.friendship.repository.PaymentRepository;
 import com.friendship.repository.ProjectActivityRepository;
+import com.friendship.repository.ProjectMemberRepository;
 import com.friendship.repository.ProjectRepository;
 import com.friendship.repository.QuotationRepository;
+import com.friendship.repository.QuotationVersionRepository;
 import com.friendship.repository.UserRepository;
 import com.friendship.security.SecurityUtils;
+import com.friendship.service.ClientManagementService;
+import com.friendship.service.ClientManagementService.ContractDownload;
 import com.friendship.service.ClientPortalService;
 import com.friendship.service.NotificationService;
 import com.friendship.service.ProjectDeliveryService;
@@ -88,7 +98,6 @@ public class ClientPortalServiceImpl implements ClientPortalService {
 
     private static final Set<QuotationStatus> CLIENT_VISIBLE_QUOTATION_STATUSES = Set.of(
             QuotationStatus.SENT,
-            QuotationStatus.APPROVED,
             QuotationStatus.ACCEPTED,
             QuotationStatus.REJECTED,
             QuotationStatus.EXPIRED
@@ -99,8 +108,12 @@ public class ClientPortalServiceImpl implements ClientPortalService {
     private final MilestoneRepository milestoneRepository;
     private final DocumentRecordRepository documentRepository;
     private final ProjectActivityRepository projectActivityRepository;
+    private final ProjectMemberRepository projectMemberRepository;
     private final QuotationRepository quotationRepository;
+    private final QuotationVersionRepository quotationVersionRepository;
+    private final OpportunityRepository opportunityRepository;
     private final ContractRepository contractRepository;
+    private final ClientManagementService clientManagementService;
     private final InvoiceRepository invoiceRepository;
     private final InvoiceItemRepository invoiceItemRepository;
     private final PaymentRepository paymentRepository;
@@ -114,6 +127,7 @@ public class ClientPortalServiceImpl implements ClientPortalService {
     private final BillingAndSettingsMapper billingMapper;
     private final AuthMapper authMapper;
     private final CrmLookupHelper helper;
+    private final ProjectPaymentSummaryHelper projectPaymentSummaryHelper;
 
     @Override
     @Transactional(readOnly = true)
@@ -141,8 +155,10 @@ public class ClientPortalServiceImpl implements ClientPortalService {
                 ? allOrgProjects.stream().filter(p -> p.getOrganization().getId().equals(selectedOrgId)).toList()
                 : allOrgProjects;
 
+        Map<Long, ProjectPaymentSummaryHelper.ProjectPaymentSummary> paymentSummaries =
+                projectPaymentSummaryHelper.summarizeByProjects(scopedProjects);
         List<ClientProjectSummaryDto> projectDtos = scopedProjects.stream()
-                .map(this::toClientProjectSummary)
+                .map(p -> toClientProjectSummary(p, paymentSummaries.get(p.getId())))
                 .toList();
 
         ClientProjectSummaryDto selectedProject = null;
@@ -150,7 +166,10 @@ public class ClientPortalServiceImpl implements ClientPortalService {
             Project explicitProject = projectRepository.findByIdAndDeletedAtIsNull(projectId)
                     .orElseThrow(() -> new ResourceNotFoundException("Project not found."));
             orgResolver.verifyOrganizationAccess(explicitProject.getOrganization().getId());
-            selectedProject = toClientProjectSummary(explicitProject);
+            selectedProject = toClientProjectSummary(
+                    explicitProject,
+                    projectPaymentSummaryHelper.summarizeForProject(explicitProject)
+            );
         } else if (!projectDtos.isEmpty()) {
             selectedProject = projectDtos.get(0);
         }
@@ -223,7 +242,7 @@ public class ClientPortalServiceImpl implements ClientPortalService {
         String needle = helper.trimToNull(search);
         String upperStatus = status != null && !status.isBlank() ? status.trim().toUpperCase() : "ALL";
 
-        List<ClientProjectSummaryDto> filtered = targetOrgIds.stream()
+        List<Project> filteredProjects = targetOrgIds.stream()
                 .flatMap(oid -> projectRepository.findByOrganizationIdAndDeletedAtIsNullOrderByUpdatedAtDesc(oid).stream())
                 .filter(p -> "ALL".equals(upperStatus) || p.getStatus().name().equals(upperStatus))
                 .filter(p -> {
@@ -233,7 +252,11 @@ public class ClientPortalServiceImpl implements ClientPortalService {
                             || p.getCode().toLowerCase().contains(q)
                             || p.getOrganization().getName().toLowerCase().contains(q);
                 })
-                .map(this::toClientProjectSummary)
+                .toList();
+        Map<Long, ProjectPaymentSummaryHelper.ProjectPaymentSummary> paymentSummaries =
+                projectPaymentSummaryHelper.summarizeByProjects(filteredProjects);
+        List<ClientProjectSummaryDto> filtered = filteredProjects.stream()
+                .map(p -> toClientProjectSummary(p, paymentSummaries.get(p.getId())))
                 .toList();
 
         Map<String, Object> filters = Map.of(
@@ -261,7 +284,7 @@ public class ClientPortalServiceImpl implements ClientPortalService {
                 .toList();
 
         return new ClientProjectDetailResponse(
-                toClientProjectSummary(project),
+                toClientProjectSummary(project, projectPaymentSummaryHelper.summarizeForProject(project)),
                 milestones,
                 deliverables
         );
@@ -445,6 +468,18 @@ public class ClientPortalServiceImpl implements ClientPortalService {
 
     @Override
     @Transactional(readOnly = true)
+    public ContractDownload downloadClientContract(Long id) {
+        Contract contract = contractRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Contract not found."));
+        orgResolver.verifyOrganizationAccess(contract.getOrganization().getId());
+        if (contract.getStatus() == ContractStatus.DRAFT) {
+            throw new ResourceNotFoundException("Contract not found.");
+        }
+        return clientManagementService.loadContractDocument(id);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public Map<String, Object> listInvoices(
             String search,
             String paymentStatus,
@@ -508,7 +543,72 @@ public class ClientPortalServiceImpl implements ClientPortalService {
                         .map(ClientPaymentRecordDto::fromEntity)
                         .toList();
 
+        List<Project> clientProjects = allowedOrgIds.stream()
+                .flatMap(oid -> projectRepository.findByOrganizationIdAndDeletedAtIsNullOrderByUpdatedAtDesc(oid).stream())
+                .filter(p -> p.getStatus() != ProjectStatus.CANCELLED)
+                .toList();
+        Map<Long, ProjectPaymentSummaryHelper.ProjectPaymentSummary> projectSummaries =
+                projectPaymentSummaryHelper.summarizeByProjects(clientProjects);
+
+        BigDecimal totalProjectBudget = BigDecimal.ZERO;
+        BigDecimal totalProjectAdvancePaid = BigDecimal.ZERO;
+        BigDecimal totalProjectPaid = BigDecimal.ZERO;
+        BigDecimal totalProjectRemaining = BigDecimal.ZERO;
+        List<ClientProjectPaymentBalanceDto> projectBalances = new java.util.ArrayList<>();
+        for (Project project : clientProjects) {
+            ProjectPaymentSummaryHelper.ProjectPaymentSummary ps = projectSummaries.getOrDefault(
+                    project.getId(),
+                    ProjectPaymentSummaryHelper.ProjectPaymentSummary.EMPTY
+            );
+            boolean hasBudget = project.getBudgetAmount() != null && project.getBudgetAmount().compareTo(BigDecimal.ZERO) > 0;
+            boolean hasPayments = ps.paidAmount().compareTo(BigDecimal.ZERO) > 0
+                    || ps.pendingVerificationAmount().compareTo(BigDecimal.ZERO) > 0;
+            if (!hasBudget && !hasPayments) {
+                continue;
+            }
+            String projCurrency = project.getCurrency() != null && !project.getCurrency().isBlank()
+                    ? project.getCurrency()
+                    : currency;
+            if (visibleInvoices.isEmpty() && projectBalances.isEmpty()) {
+                currency = projCurrency;
+            }
+            if (project.getBudgetAmount() != null) {
+                totalProjectBudget = totalProjectBudget.add(project.getBudgetAmount());
+            }
+            totalProjectAdvancePaid = totalProjectAdvancePaid.add(ps.advancePaidAmount());
+            totalProjectPaid = totalProjectPaid.add(ps.paidAmount());
+            if (ps.remainingAmount() != null) {
+                totalProjectRemaining = totalProjectRemaining.add(ps.remainingAmount());
+            }
+            projectBalances.add(new ClientProjectPaymentBalanceDto(
+                    project.getId(),
+                    project.getCode(),
+                    project.getName(),
+                    project.getOrganization() != null ? project.getOrganization().getName() : null,
+                    project.getStatus().name(),
+                    projCurrency,
+                    project.getBudgetAmount(),
+                    ps.advancePaidAmount(),
+                    ps.invoicePaidAmount(),
+                    ps.paidAmount(),
+                    ps.remainingAmount(),
+                    ps.pendingVerificationAmount(),
+                    "/client/billing?tab=invoices&projectId=" + project.getId()
+            ));
+        }
+
         PagedResponse<ClientInvoiceViewDto> paged = toInMemoryPage(filtered, page, pageSize, Map.of());
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("currency", currency);
+        summary.put("totalInvoiced", totalInvoiced);
+        summary.put("totalPaid", totalPaid);
+        summary.put("outstandingBalance", outstandingBalance);
+        summary.put("totalProjectBudget", totalProjectBudget.setScale(2, RoundingMode.HALF_UP));
+        summary.put("totalProjectAdvancePaid", totalProjectAdvancePaid.setScale(2, RoundingMode.HALF_UP));
+        summary.put("totalProjectPaid", totalProjectPaid.setScale(2, RoundingMode.HALF_UP));
+        summary.put("totalProjectRemaining", totalProjectRemaining.setScale(2, RoundingMode.HALF_UP));
+        summary.put("totalsSource", "Backend authoritative");
+
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("items", paged.items());
         response.put("page", paged.page());
@@ -517,13 +617,8 @@ public class ClientPortalServiceImpl implements ClientPortalService {
         response.put("totalPages", paged.totalPages());
         response.put("paymentDetails", billingMapper.toCompanyPaymentDetailsDto(companySetting));
         response.put("payments", submittedPayments);
-        response.put("summary", Map.of(
-                "currency", currency,
-                "totalInvoiced", totalInvoiced,
-                "totalPaid", totalPaid,
-                "outstandingBalance", outstandingBalance,
-                "totalsSource", "Backend authoritative"
-        ));
+        response.put("projectBalances", projectBalances);
+        response.put("summary", summary);
         return response;
     }
 
@@ -583,7 +678,7 @@ public class ClientPortalServiceImpl implements ClientPortalService {
             String ipAddress
     ) {
         Set<Long> allowedOrgIds = orgResolver.resolveCurrentClientOrgIds();
-        Invoice invoice = invoiceRepository.findById(invoiceId)
+        Invoice invoice = invoiceRepository.findLockedById(invoiceId)
                 .orElseThrow(() -> new ResourceNotFoundException("Invoice not found."));
         if (!allowedOrgIds.contains(invoice.getOrganization().getId())) {
             throw new ForbiddenException("Invoice does not belong to your authorized organization.");
@@ -610,7 +705,7 @@ public class ClientPortalServiceImpl implements ClientPortalService {
             );
         }
 
-        return saveClientPaymentSubmission(invoice.getOrganization(), invoice, paymentAmount, request, ipAddress);
+        return saveClientPaymentSubmission(invoice.getOrganization(), invoice, invoice.getProject(), paymentAmount, request, ipAddress);
     }
 
     @Override
@@ -622,14 +717,25 @@ public class ClientPortalServiceImpl implements ClientPortalService {
         Long userId = SecurityUtils.requireCurrentUser().getId();
         User currentUser = userRepository.findByIdAndDeletedAtIsNull(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Authenticated client user not found."));
-        Organization clientOrg = orgResolver.ensureOrganizationForClientUser(currentUser);
+        Set<Long> allowedOrgIds = orgResolver.resolveCurrentClientOrgIds();
         BigDecimal paymentAmount = request.amount().setScale(2, RoundingMode.HALF_UP);
-        return saveClientPaymentSubmission(clientOrg, null, paymentAmount, request, ipAddress);
+        Project targetProject = null;
+        Organization targetOrganization;
+        if (request.projectId() != null) {
+            targetProject = projectRepository.findByIdAndDeletedAtIsNull(request.projectId())
+                    .filter(p -> allowedOrgIds.contains(p.getOrganization().getId()))
+                    .orElseThrow(() -> new ForbiddenException("Project does not belong to your authorized organization."));
+            targetOrganization = targetProject.getOrganization();
+        } else {
+            targetOrganization = orgResolver.ensureOrganizationForClientUser(currentUser);
+        }
+        return saveClientPaymentSubmission(targetOrganization, null, targetProject, paymentAmount, request, ipAddress);
     }
 
     private CrmDetailResponse<ClientPaymentRecordDto> saveClientPaymentSubmission(
             Organization organization,
             Invoice invoice,
+            Project project,
             BigDecimal paymentAmount,
             ClientPaymentSubmissionRequest request,
             String ipAddress
@@ -646,10 +752,26 @@ public class ClientPortalServiceImpl implements ClientPortalService {
                         .filter(c -> c != null && !c.isBlank())
                         .orElse("INR");
 
+        String normalizedRef = request.referenceNumber().trim();
+        String clientRefKey = organization.getId() + ":" + normalizedRef.toUpperCase(java.util.Locale.ROOT);
+        paymentRepository.findByClientReferenceKey(clientRefKey).ifPresent(existing -> {
+            if (!"FAILED".equalsIgnoreCase(existing.getStatus())
+                    && !"REJECTED".equalsIgnoreCase(existing.getStatus())
+                    && !"CANCELLED".equalsIgnoreCase(existing.getStatus())) {
+                throw new BusinessRuleException(
+                        "DUPLICATE_PAYMENT_REFERENCE",
+                        "Payment reference " + normalizedRef + " has already been submitted or settled."
+                );
+            }
+        });
+
         Payment payment = new Payment();
         payment.setReceiptNumber(submissionCode);
-        payment.setReferenceNumber(request.referenceNumber().trim());
+        payment.setReferenceNumber(normalizedRef);
+        payment.setClientReferenceKey(clientRefKey);
+        payment.setIdempotencyKey(PaymentGatewayContext.getIdempotencyKey());
         payment.setInvoice(invoice);
+        payment.setProject(project != null ? project : (invoice != null ? invoice.getProject() : null));
         payment.setOrganization(organization);
         payment.setPaidAt(Instant.now());
         payment.setAmount(paymentAmount);
@@ -663,8 +785,10 @@ public class ClientPortalServiceImpl implements ClientPortalService {
 
         String title = invoice != null
                 ? "Client payment reference submitted: " + invoice.getInvoiceNumber()
-                : "Client direct payment reference submitted";
-        String relatedPath = invoice != null ? "/admin/billing/invoices/" + invoice.getId() : "/admin/billing";
+                : (project != null
+                        ? "Client payment reference submitted — " + project.getName()
+                        : "Client direct payment reference submitted");
+        String relatedPath = invoice != null ? "/admin/finance/invoices/" + invoice.getId() : "/admin/finance/invoices";
 
         notificationService.notifyRoles(
                 Set.of(RoleCode.SUPER_ADMIN, RoleCode.ADMIN),
@@ -732,6 +856,14 @@ public class ClientPortalServiceImpl implements ClientPortalService {
         String needle = helper.trimToNull(search);
         String upperStatus = status != null && !status.isBlank() ? status.trim().toUpperCase() : "ALL";
 
+        boolean scopedStaff = SecurityUtils.isProjectScopedStaffRole();
+        Long currentUserId = scopedStaff ? SecurityUtils.requireCurrentUser().getId() : null;
+        if (projectId != null && scopedStaff) {
+            Project scopedProject = projectRepository.findByIdAndDeletedAtIsNull(projectId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Project not found."));
+            verifyStaffProjectAccess(scopedProject, currentUserId);
+        }
+
         List<DeliverableApproval> base = projectId != null
                 ? approvalRepository.findByProjectIdOrderByCreatedAtDesc(projectId)
                 : (organizationId != null
@@ -741,6 +873,7 @@ public class ClientPortalServiceImpl implements ClientPortalService {
                                 .toList());
 
         List<ClientApprovalDto> filtered = base.stream()
+                .filter(a -> !scopedStaff || hasStaffProjectAccess(a.getProject(), currentUserId))
                 .filter(a -> "ALL".equals(upperStatus) || a.getStatus().name().equals(upperStatus))
                 .filter(a -> {
                     if (needle == null) return true;
@@ -760,6 +893,9 @@ public class ClientPortalServiceImpl implements ClientPortalService {
     public CrmDetailResponse<ClientApprovalDto> createApprovalRequest(ApprovalCreateRequest request, String ipAddress) {
         Project project = projectRepository.findByIdAndDeletedAtIsNull(request.projectId())
                 .orElseThrow(() -> new ResourceNotFoundException("Project not found."));
+        if (SecurityUtils.isProjectScopedStaffRole()) {
+            verifyStaffProjectAccess(project, SecurityUtils.requireCurrentUser().getId());
+        }
         Milestone milestone = null;
         if (request.milestoneId() != null) {
             milestone = milestoneRepository.findByIdAndProjectId(request.milestoneId(), project.getId())
@@ -799,6 +935,83 @@ public class ClientPortalServiceImpl implements ClientPortalService {
                 mapper.toClientApprovalDto(saved, false),
                 Map.of("canApprove", false, "canRequestChanges", false)
         );
+    }
+
+    @Override
+    @Transactional
+    public ClientQuotationViewDto decideQuotation(Long id, String decision, String note, String ipAddress) {
+        Set<Long> allowedOrgIds = orgResolver.resolveCurrentClientOrgIds();
+        Quotation quotation = quotationRepository.findByIdAndDeletedAtIsNull(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Quotation not found."));
+        if (!allowedOrgIds.contains(quotation.getOrganization().getId())) {
+            throw new ForbiddenException("Quotation does not belong to your authorized organization.");
+        }
+        if (!CLIENT_VISIBLE_QUOTATION_STATUSES.contains(quotation.getStatus())) {
+            throw new ResourceNotFoundException("Quotation not found.");
+        }
+        if (quotation.getStatus() != QuotationStatus.SENT) {
+            throw new BusinessRuleException(
+                    "QUOTATION_NOT_SENT",
+                    "Only quotations with SENT status can be decided by the client."
+            );
+        }
+        String normalized = decision != null ? decision.trim().toUpperCase() : "";
+        QuotationStatus nextStatus;
+        if ("ACCEPT".equals(normalized) || "ACCEPTED".equals(normalized)) {
+            nextStatus = QuotationStatus.ACCEPTED;
+        } else if ("REJECT".equals(normalized) || "REJECTED".equals(normalized)) {
+            nextStatus = QuotationStatus.REJECTED;
+        } else {
+            throw new BusinessRuleException("INVALID_QUOTATION_DECISION", "Decision must be ACCEPTED or REJECTED.");
+        }
+        User actor = helper.getCurrentActorOrNull();
+        quotation.setStatus(nextStatus);
+        quotation.setVersion(quotation.getVersion() + 1);
+        quotation.setClientDecidedAt(Instant.now());
+        quotation.setClientDecidedBy(actor);
+        String trimmedNote = helper.trimToNull(note);
+        if (trimmedNote != null) {
+            quotation.setClientDecisionComment(trimmedNote);
+        }
+        Quotation saved = quotationRepository.save(quotation);
+
+        QuotationVersion versionEntry = new QuotationVersion();
+        versionEntry.setQuotation(saved);
+        versionEntry.setVersion(saved.getVersion());
+        versionEntry.setStatus(saved.getStatus());
+        versionEntry.setAction("CLIENT_" + nextStatus.name());
+        versionEntry.setActor(actor);
+        versionEntry.setActorName(actor != null ? actor.getFullName() : "Client");
+        versionEntry.setNote(trimmedNote != null ? trimmedNote : ("Client marked quotation as " + nextStatus.name() + "."));
+        versionEntry.setGrandTotal(saved.getGrandTotal());
+        versionEntry.setCurrency(saved.getCurrency());
+        versionEntry.setSnapshotJson("{\"quotationNumber\":\"" + saved.getQuotationNumber() + "\",\"status\":\"" + nextStatus.name() + "\"}");
+        versionEntry.setCreatedAt(Instant.now());
+        quotationVersionRepository.save(versionEntry);
+
+        if (nextStatus == QuotationStatus.ACCEPTED && saved.getOpportunity() != null) {
+            Opportunity opp = saved.getOpportunity();
+            if (opp.getStage() != OpportunityStage.WON && opp.getStage() != OpportunityStage.LOST) {
+                opp.setStage(OpportunityStage.WON);
+                opportunityRepository.save(opp);
+            }
+        }
+        helper.audit("CLIENT_QUOTATION_" + nextStatus.name(), "QUOTATION", saved.getId(), ipAddress);
+
+        notificationService.notifyRoles(
+                Set.of(RoleCode.SUPER_ADMIN, RoleCode.ADMIN, RoleCode.SALES_MANAGER),
+                PortalScope.ADMIN,
+                "Quotation " + nextStatus.name().toLowerCase() + ": " + saved.getQuotationNumber(),
+                saved.getOrganization().getName() + " marked quotation " + saved.getQuotationNumber() + " as " + nextStatus.name() + ".",
+                "QUOTATION",
+                nextStatus == QuotationStatus.ACCEPTED ? NotificationSeverity.SUCCESS : NotificationSeverity.WARNING,
+                "QUOTATION",
+                saved.getId(),
+                "/admin/sales/quotations/" + saved.getId(),
+                "View quotation",
+                SecurityUtils.requireCurrentUser().getId()
+        );
+        return mapper.toClientQuotationViewDto(saved, saved.getItems());
     }
 
     @Override
@@ -896,7 +1109,10 @@ public class ClientPortalServiceImpl implements ClientPortalService {
         );
     }
 
-    private ClientProjectSummaryDto toClientProjectSummary(Project project) {
+    private ClientProjectSummaryDto toClientProjectSummary(
+            Project project,
+            ProjectPaymentSummaryHelper.ProjectPaymentSummary paymentSummary
+    ) {
         List<Milestone> visibleMilestones = milestoneRepository.findByProjectIdAndVisibilityScopeOrderByDueDateAscIdAsc(
                 project.getId(), VisibilityScope.CLIENT_VISIBLE);
         int completedCount = (int) visibleMilestones.stream()
@@ -915,7 +1131,8 @@ public class ClientPortalServiceImpl implements ClientPortalService {
                 currentMilestone,
                 visibleMilestones.size(),
                 completedCount,
-                deliverablesCount
+                deliverablesCount,
+                paymentSummary
         );
     }
 
@@ -964,6 +1181,20 @@ public class ClientPortalServiceImpl implements ClientPortalService {
         activity.setSummary(summary);
         activity.setVisibilityScope(VisibilityScope.CLIENT_VISIBLE);
         projectActivityRepository.save(activity);
+    }
+
+    private void verifyStaffProjectAccess(Project project, Long userId) {
+        if (!hasStaffProjectAccess(project, userId)) {
+            throw new ForbiddenException("You do not have access to this project.");
+        }
+    }
+
+    private boolean hasStaffProjectAccess(Project project, Long userId) {
+        if (project == null || userId == null) {
+            return false;
+        }
+        boolean isOwner = project.getOwner() != null && project.getOwner().getId().equals(userId);
+        return isOwner || projectMemberRepository.existsByProjectIdAndUserId(project.getId(), userId);
     }
 
     private String generateUniqueApprovalRef() {

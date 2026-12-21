@@ -1,13 +1,16 @@
 import * as React from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Controller, useForm } from 'react-hook-form';
 import {
   Activity,
   ArrowLeft,
+  Banknote,
   Building2,
   Calendar,
   Eye,
+  FileCheck2,
   FileText,
   Flag,
   FolderKanban,
@@ -17,6 +20,7 @@ import {
   UserCheck,
   Users,
 } from 'lucide-react';
+import { http } from '@/services/api/http';
 import { Alert } from '@/components/feedback/Alert';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { ErrorState } from '@/components/feedback/ErrorState';
@@ -49,11 +53,18 @@ import { DeliverablesList } from '@/features/projects/components/DeliverablesLis
 import { MilestoneTimeline } from '@/features/projects/components/MilestoneTimeline';
 import {
   PROJECT_STATUSES,
+  formatProjectCurrency,
   formatProjectDate,
   formatProjectDateTime,
   getProjectStatusMeta,
   getVisibilityScopeMeta,
 } from '@/features/projects/constants/projectVocabulary';
+import {
+  useCompleteProjectMutation,
+  useProjectStatusHistory,
+} from '@/features/company/hooks/useCompanyWorkflow';
+import { ProjectCollaborationTabPanel } from '@/features/company/components/ProjectCollaborationTabPanel';
+import { AuthContext } from '@/features/auth/providers/AuthProvider';
 import {
   useProjectActivity,
   useProjectDetail,
@@ -78,9 +89,22 @@ function toDateInputValue(isoString) {
 export function ProjectDetailPage() {
   const { id } = useParams();
   const { toast } = useToast();
+  const auth = React.useContext(AuthContext);
+  const user = auth?.user ?? null;
+  const isCompanyAdmin = ['SUPER_ADMIN', 'ADMIN'].includes(String(user?.role || '').toUpperCase());
   useDocumentTitle('Project Detail');
 
   const [editOpen, setEditOpen] = React.useState(false);
+  const [approvalOpen, setApprovalOpen] = React.useState(false);
+  const [approvalTitle, setApprovalTitle] = React.useState('');
+  const [approvalMilestoneId, setApprovalMilestoneId] = React.useState('');
+  const [approvalSummary, setApprovalSummary] = React.useState('');
+  const [approvalDeliverables, setApprovalDeliverables] = React.useState('');
+  const [approvalDueDate, setApprovalDueDate] = React.useState('');
+  const [paymentRequestOpen, setPaymentRequestOpen] = React.useState(false);
+  const [paymentRequestNote, setPaymentRequestNote] = React.useState('');
+  const [paymentRequestIssueInvoice, setPaymentRequestIssueInvoice] = React.useState(false);
+  const qc = useQueryClient();
 
   const detailQuery = useProjectDetail(id);
   const project = detailQuery.data?.item;
@@ -89,8 +113,51 @@ export function ProjectDetailPage() {
   const milestonesQuery = useProjectMilestones(id, {}, { enabled: Boolean(project) });
   const activityQuery = useProjectActivity(id, {}, { enabled: Boolean(project) });
   const documentsQuery = useProjectDocuments(id, {}, { enabled: Boolean(project) });
+  const statusHistoryQuery = useProjectStatusHistory(project ? id : null);
 
   const updateMutation = useUpdateProjectMutation();
+  const completeProjectMutation = useCompleteProjectMutation(id);
+  const requestPaymentMutation = useMutation({
+    mutationFn: async (payload) => {
+      const { data } = await http.post(`/projects/${id}/request-payment`, payload);
+      return data;
+    },
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ['project', id] });
+      qc.invalidateQueries({ queryKey: ['project-activity', id] });
+      qc.invalidateQueries({ queryKey: ['client-notifications'] });
+      qc.invalidateQueries({ queryKey: ['client-invoices'] });
+      qc.invalidateQueries({ queryKey: ['billing-invoices'] });
+      toast({
+        title: 'Remaining payment request sent',
+        description: res?.invoiceNumber
+          ? `Client notified and invoice ${res.invoiceNumber} issued.`
+          : 'Client has been notified about the remaining balance in their portal.',
+        variant: 'success',
+      });
+      setPaymentRequestOpen(false);
+      setPaymentRequestNote('');
+      setPaymentRequestIssueInvoice(false);
+    },
+    onError: (err) => {
+      toast({
+        title: 'Unable to send payment request',
+        description: err?.message || 'Check remaining balance and permissions.',
+        variant: 'error',
+      });
+    },
+  });
+  const createApprovalMutation = useMutation({
+    mutationFn: async (payload) => {
+      const { data } = await http.post('/approvals', payload);
+      return data;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['client-approvals'] });
+      qc.invalidateQueries({ queryKey: ['project-activity'] });
+      qc.invalidateQueries({ queryKey: ['client-notifications'] });
+    },
+  });
 
   const editForm = useForm({
     resolver: zodResolver(projectSchema),
@@ -106,6 +173,9 @@ export function ProjectDetailPage() {
       summary: '',
       internalNotes: '',
       teamMembersText: '',
+      budgetAmount: '',
+      currency: 'INR',
+      requirementsText: '',
     },
   });
 
@@ -115,13 +185,16 @@ export function ProjectDetailPage() {
         name: project.name || '',
         code: project.code || '',
         clientName: project.clientName || '',
-        clientId: project.clientId || '',
+        clientId: project.clientId != null ? String(project.clientId) : '',
         status: project.status || 'PLANNING',
         ownerName: project.ownerName || '',
         startDate: toDateInputValue(project.startDate),
         targetEndDate: toDateInputValue(project.targetEndDate),
         summary: project.summary || '',
         internalNotes: project.internalNotes || '',
+        budgetAmount: project.budgetAmount != null ? String(project.budgetAmount) : '',
+        currency: project.currency || 'INR',
+        requirementsText: project.requirementsText || '',
         teamMembersText: (project.team || [])
           .map((member) => (member.role ? `${member.name} (${member.role})` : member.name))
           .join(', '),
@@ -131,12 +204,18 @@ export function ProjectDetailPage() {
 
   const onUpdateProject = async (values) => {
     try {
+      const numericBudget =
+        values.budgetAmount !== '' && values.budgetAmount !== null && values.budgetAmount !== undefined
+          ? Number(values.budgetAmount)
+          : null;
       await updateMutation.mutateAsync({
         id,
         payload: {
           ...values,
-          startDate: values.startDate ? `${values.startDate}T00:00:00Z` : null,
-          targetEndDate: values.targetEndDate ? `${values.targetEndDate}T00:00:00Z` : null,
+          budgetAmount: Number.isFinite(numericBudget) ? numericBudget : null,
+          currency: values.currency || 'INR',
+          startDate: values.startDate || null,
+          targetEndDate: values.targetEndDate || null,
         },
       });
       toast({
@@ -214,7 +293,151 @@ export function ProjectDetailPage() {
           </Link>
         </Button>
 
-        <Dialog open={editOpen} onOpenChange={setEditOpen}>
+        <div className="flex flex-wrap items-center gap-2">
+          {isCompanyAdmin && project?.status !== 'COMPLETED' && (
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={completeProjectMutation.isPending}
+              onClick={async () => {
+                try {
+                  await completeProjectMutation.mutateAsync('Verified completion via Admin Project Portal.');
+                  toast({
+                    title: 'Project verified & completed',
+                    description: `${project.name} is now marked COMPLETED.`,
+                    variant: 'success',
+                  });
+                } catch (err) {
+                  toast({
+                    title: 'Unable to complete project',
+                    description: err?.message || 'Verification failed.',
+                    variant: 'error',
+                  });
+                }
+              }}
+            >
+              {completeProjectMutation.isPending && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
+              <span>Verify &amp; Complete Project</span>
+            </Button>
+          )}
+          {(capabilities.canUpdate || capabilities.canManageMilestones) && (
+            <Dialog open={approvalOpen} onOpenChange={setApprovalOpen}>
+              <DialogTrigger asChild>
+                <Button variant="outline" size="sm">
+                  <FileCheck2 className="h-4 w-4" aria-hidden="true" />
+                  <span>Request Client Sign-Off</span>
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="max-w-lg">
+                <DialogHeader>
+                  <DialogTitle>Request Client Deliverable Sign-Off</DialogTitle>
+                  <DialogDescription>
+                    Send an approval request to {project.clientName} inside the Client Portal.
+                  </DialogDescription>
+                </DialogHeader>
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!approvalTitle.trim()) return;
+                    try {
+                      await createApprovalMutation.mutateAsync({
+                        projectId: Number(id),
+                        milestoneId: approvalMilestoneId ? Number(approvalMilestoneId) : null,
+                        title: approvalTitle.trim(),
+                        category: 'DELIVERABLE',
+                        summary: approvalSummary.trim() || null,
+                        deliverables: approvalDeliverables
+                          .split(',')
+                          .map((s) => s.trim())
+                          .filter(Boolean),
+                        dueDate: approvalDueDate || null,
+                      });
+                      toast({
+                        title: 'Client sign-off requested',
+                        description: 'Client contacts have been notified in the Client Portal.',
+                        variant: 'success',
+                      });
+                      setApprovalTitle('');
+                      setApprovalMilestoneId('');
+                      setApprovalSummary('');
+                      setApprovalDeliverables('');
+                      setApprovalDueDate('');
+                      setApprovalOpen(false);
+                    } catch (err) {
+                      toast({
+                        title: 'Unable to send sign-off request',
+                        description: err?.message || 'Check permissions and inputs.',
+                        variant: 'error',
+                      });
+                    }
+                  }}
+                  className="space-y-3"
+                >
+                  <FormField id="approval-title" label="Approval Title" required>
+                    <Input
+                      value={approvalTitle}
+                      onChange={(e) => setApprovalTitle(e.target.value)}
+                      placeholder="e.g., Phase 1 Architecture & UI Sign-Off"
+                      required
+                    />
+                  </FormField>
+                  {milestones.length > 0 && (
+                    <FormField id="approval-milestone" label="Linked Milestone (optional)">
+                      <select
+                        id="approval-milestone"
+                        value={approvalMilestoneId}
+                        onChange={(e) => setApprovalMilestoneId(e.target.value)}
+                        className="flex h-10 w-full rounded-md border border-surface-border bg-surface-white px-3 py-2 text-sm text-ink-primary"
+                      >
+                        <option value="">None (project-level)</option>
+                        {milestones.map((ms) => (
+                          <option key={ms.id} value={ms.id}>
+                            {ms.title}
+                          </option>
+                        ))}
+                      </select>
+                    </FormField>
+                  )}
+                  <FormField id="approval-summary" label="Summary">
+                    <Textarea
+                      rows={2}
+                      value={approvalSummary}
+                      onChange={(e) => setApprovalSummary(e.target.value)}
+                      placeholder="Describe what the client should review and approve..."
+                    />
+                  </FormField>
+                  <FormField id="approval-deliverables" label="Deliverables (comma-separated)">
+                    <Input
+                      value={approvalDeliverables}
+                      onChange={(e) => setApprovalDeliverables(e.target.value)}
+                      placeholder="e.g., Staging deployment, Test report"
+                    />
+                  </FormField>
+                  <FormField id="approval-due" label="Due Date">
+                    <Input
+                      type="date"
+                      value={approvalDueDate}
+                      onChange={(e) => setApprovalDueDate(e.target.value)}
+                    />
+                  </FormField>
+                  <DialogFooter>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setApprovalOpen(false)}
+                      disabled={createApprovalMutation.isPending}
+                    >
+                      Cancel
+                    </Button>
+                    <Button type="submit" disabled={createApprovalMutation.isPending}>
+                      {createApprovalMutation.isPending ? 'Sending...' : 'Send Sign-Off Request'}
+                    </Button>
+                  </DialogFooter>
+                </form>
+              </DialogContent>
+            </Dialog>
+          )}
+          <Dialog open={editOpen} onOpenChange={setEditOpen}>
           <DialogTrigger asChild>
             <Button variant="outline" size="sm" disabled={!capabilities.canUpdate}>
               <Pencil className="h-4 w-4" aria-hidden="true" />
@@ -310,6 +533,20 @@ export function ProjectDetailPage() {
                 >
                   <Input type="date" {...editForm.register('targetEndDate')} />
                 </FormField>
+                <FormField
+                  id="edit-project-budget"
+                  label="Approved Budget"
+                  error={editForm.formState.errors.budgetAmount?.message}
+                >
+                  <Input type="number" step="0.01" min="0" {...editForm.register('budgetAmount')} />
+                </FormField>
+                <FormField
+                  id="edit-project-currency"
+                  label="Currency"
+                  error={editForm.formState.errors.currency?.message}
+                >
+                  <Input maxLength={10} {...editForm.register('currency')} />
+                </FormField>
               </div>
 
               <FormField
@@ -351,6 +588,7 @@ export function ProjectDetailPage() {
             </form>
           </DialogContent>
         </Dialog>
+        </div>
       </div>
 
       <header className="space-y-4 rounded-none border border-surface-border border-t-2 border-t-navy-950 bg-surface-white p-5">
@@ -483,6 +721,168 @@ export function ProjectDetailPage() {
         </Card>
       </section>
 
+      <Card aria-label="Project budget and payment summary">
+        <CardHeader className="pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <CardTitle className="text-base">Budget &amp; Payment Summary</CardTitle>
+              <CardDescription>
+                Approved project budget, client advance / invoice payments, and remaining balance due.
+              </CardDescription>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {project.budgetAmount != null &&
+              project.remainingAmount != null &&
+              Number(project.budgetAmount) > 0 &&
+              Number(project.remainingAmount) === 0 ? (
+                <Badge variant="success">Paid in Full</Badge>
+              ) : Number(project.pendingVerificationAmount) > 0 ? (
+                <Badge variant="warning">
+                  Pending Verification:{' '}
+                  {formatProjectCurrency(project.pendingVerificationAmount, project.currency)}
+                </Badge>
+              ) : null}
+              {Number(project.remainingAmount) > 0 && capabilities.canUpdate ? (
+                <Dialog open={paymentRequestOpen} onOpenChange={setPaymentRequestOpen}>
+                  <DialogTrigger asChild>
+                    <Button type="button" variant="primary" size="sm">
+                      <Banknote className="h-4 w-4" aria-hidden="true" />
+                      <span>Request Remaining Payment</span>
+                    </Button>
+                  </DialogTrigger>
+                  <DialogContent className="max-w-lg">
+                    <DialogHeader>
+                      <DialogTitle>Request Remaining Payment from Client</DialogTitle>
+                      <DialogDescription>
+                        Send a Client Portal payment notification showing advance paid and the
+                        remaining balance due for <strong>{project.name}</strong>.
+                      </DialogDescription>
+                    </DialogHeader>
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        requestPaymentMutation.mutate({
+                          note: paymentRequestNote.trim() || null,
+                          issueInvoice: paymentRequestIssueInvoice,
+                        });
+                      }}
+                      className="space-y-4"
+                    >
+                      <div className="grid grid-cols-3 gap-2 rounded-md border border-surface-border bg-surface-canvas/50 p-3 text-xs">
+                        <div>
+                          <p className="text-ink-muted">Budget</p>
+                          <p className="font-semibold text-navy-950">
+                            {formatProjectCurrency(project.budgetAmount, project.currency)}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-ink-muted">Advance / Paid</p>
+                          <p className="font-semibold text-emerald-700">
+                            {formatProjectCurrency(project.paidAmount ?? 0, project.currency)}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-ink-muted">Remaining Due</p>
+                          <p className="font-bold text-amber-700">
+                            {formatProjectCurrency(project.remainingAmount, project.currency)}
+                          </p>
+                        </div>
+                      </div>
+
+                      <FormField id="payment-request-note" label="Message to Client (Optional)">
+                        <Textarea
+                          id="payment-request-note"
+                          rows={2}
+                          value={paymentRequestNote}
+                          onChange={(e) => setPaymentRequestNote(e.target.value)}
+                          placeholder="e.g., Phase milestone delivered. Kindly clear the remaining project balance via Client Billing."
+                        />
+                      </FormField>
+
+                      <div className="flex items-start gap-2 rounded-md border border-surface-border bg-surface-canvas/40 p-3 text-sm">
+                        <input
+                          id="payment-request-issue-invoice"
+                          type="checkbox"
+                          className="mt-1 h-4 w-4 rounded border-surface-border"
+                          checked={paymentRequestIssueInvoice}
+                          onChange={(e) => setPaymentRequestIssueInvoice(e.target.checked)}
+                        />
+                        <label htmlFor="payment-request-issue-invoice" className="cursor-pointer">
+                          <span className="font-medium text-navy-950">
+                            Also issue an unpaid Tax Invoice for the remaining balance
+                          </span>
+                          <span className="block text-xs text-ink-muted">
+                            Creates an invoice for{' '}
+                            {formatProjectCurrency(project.remainingAmount, project.currency)} so
+                            the client can pay via Razorpay / Stripe or submit UPI/bank proof.
+                          </span>
+                        </label>
+                      </div>
+
+                      <DialogFooter>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => setPaymentRequestOpen(false)}
+                          disabled={requestPaymentMutation.isPending}
+                        >
+                          Cancel
+                        </Button>
+                        <Button type="submit" disabled={requestPaymentMutation.isPending}>
+                          {requestPaymentMutation.isPending ? 'Sending...' : 'Notify Client Now'}
+                        </Button>
+                      </DialogFooter>
+                    </form>
+                  </DialogContent>
+                </Dialog>
+              ) : null}
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-md border border-surface-border bg-surface-canvas/50 p-3">
+              <p className="text-xs font-medium uppercase text-ink-muted">Project Budget</p>
+              <p className="mt-1 text-lg font-semibold text-navy-950">
+                {project.budgetAmount != null
+                  ? formatProjectCurrency(project.budgetAmount, project.currency)
+                  : 'Not specified'}
+              </p>
+            </div>
+            <div className="rounded-md border border-surface-border bg-surface-canvas/50 p-3">
+              <p className="text-xs font-medium uppercase text-ink-muted">Advance Paid</p>
+              <p className="mt-1 text-lg font-semibold text-emerald-700">
+                {formatProjectCurrency(project.advancePaidAmount ?? 0, project.currency)}
+              </p>
+            </div>
+            <div className="rounded-md border border-surface-border bg-surface-canvas/50 p-3">
+              <p className="text-xs font-medium uppercase text-ink-muted">Total Paid by Client</p>
+              <p className="mt-1 text-lg font-semibold text-emerald-700">
+                {formatProjectCurrency(project.paidAmount ?? 0, project.currency)}
+              </p>
+              {Number(project.invoicePaidAmount) > 0 ? (
+                <p className="mt-0.5 text-[11px] text-ink-muted">
+                  Includes {formatProjectCurrency(project.invoicePaidAmount, project.currency)} via
+                  invoices
+                </p>
+              ) : null}
+            </div>
+            <div className="rounded-md border border-surface-border bg-surface-canvas/50 p-3">
+              <p className="text-xs font-medium uppercase text-ink-muted">Remaining Payment Due</p>
+              <p
+                className={`mt-1 text-lg font-semibold ${
+                  Number(project.remainingAmount) > 0 ? 'text-amber-700' : 'text-navy-950'
+                }`}
+              >
+                {project.remainingAmount != null
+                  ? formatProjectCurrency(project.remainingAmount, project.currency)
+                  : '—'}
+              </p>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
       <Tabs defaultValue="milestones">
         <TabsList>
           <TabsTrigger value="milestones">
@@ -496,6 +896,14 @@ export function ProjectDetailPage() {
           <TabsTrigger value="documents">
             <FileText className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
             <span>Documents &amp; Deliverables ({documents.length})</span>
+          </TabsTrigger>
+          <TabsTrigger value="history">
+            <Calendar className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+            <span>Budget &amp; Status History ({(statusHistoryQuery.data || []).length})</span>
+          </TabsTrigger>
+          <TabsTrigger value="collaboration">
+            <Users className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+            <span>Client Feedback &amp; Messages</span>
           </TabsTrigger>
         </TabsList>
 
@@ -602,6 +1010,94 @@ export function ProjectDetailPage() {
             canUploadMetadata={Boolean(documentsQuery.data?.capabilities?.canUploadMetadata)}
             milestones={milestones}
           />
+        </TabsContent>
+
+        <TabsContent value="history" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Commercial &amp; Requirements Summary</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3 text-sm">
+              <div className="flex flex-wrap gap-6">
+                <div>
+                  <span className="text-xs uppercase text-ink-muted">Approved Budget</span>
+                  <p className="font-semibold text-navy-950">
+                    {project.budgetAmount != null
+                      ? formatProjectCurrency(project.budgetAmount, project.currency)
+                      : 'Not specified'}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-xs uppercase text-ink-muted">Advance / Paid</span>
+                  <p className="font-semibold text-emerald-700">
+                    {formatProjectCurrency(project.paidAmount ?? 0, project.currency)}
+                    {Number(project.advancePaidAmount) > 0
+                      ? ` (Advance: ${formatProjectCurrency(project.advancePaidAmount, project.currency)})`
+                      : ''}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-xs uppercase text-ink-muted">Remaining Balance</span>
+                  <p className="font-semibold text-amber-700">
+                    {project.remainingAmount != null
+                      ? formatProjectCurrency(project.remainingAmount, project.currency)
+                      : '—'}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-xs uppercase text-ink-muted">Admin Completion Verification</span>
+                  <p className="font-medium text-ink-primary">
+                    {project.completedAt
+                      ? `${project.verifiedByName || 'Admin'} on ${formatProjectDateTime(project.completedAt)}`
+                      : 'Pending completion'}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-xs uppercase text-ink-muted">Client Confirmation</span>
+                  <p className="font-medium text-ink-primary">
+                    {project.clientConfirmedAt
+                      ? `${project.clientConfirmedByName || 'Client'} on ${formatProjectDateTime(project.clientConfirmedAt)}`
+                      : 'Awaiting client sign-off'}
+                  </p>
+                </div>
+              </div>
+              {project.requirementsText && (
+                <div className="rounded-md border border-surface-border bg-surface-subtle p-3">
+                  <p className="text-xs font-semibold uppercase text-ink-muted">Project Requirements</p>
+                  <p className="mt-1 whitespace-pre-wrap text-ink-secondary">{project.requirementsText}</p>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Project Status Transition Log</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {(statusHistoryQuery.data || []).length === 0 ? (
+                <p className="text-sm text-ink-muted">No status transitions recorded yet.</p>
+              ) : (
+                (statusHistoryQuery.data || []).map((entry) => (
+                  <div key={entry.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-surface-border px-3 py-2 text-xs">
+                    <div>
+                      <Badge variant="neutral" className="mr-1.5">{entry.fromStatus || 'NEW'}</Badge>
+                      <span>&rarr;</span>
+                      <Badge variant="info" className="ml-1.5">{entry.toStatus}</Badge>
+                      {entry.note && <span className="ml-2 text-ink-secondary">{entry.note}</span>}
+                    </div>
+                    <span className="text-ink-muted">
+                      {entry.changedByName} &bull; {formatProjectDateTime(entry.changedAt)}
+                    </span>
+                  </div>
+                ))
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="collaboration">
+          <ProjectCollaborationTabPanel projectId={id} />
         </TabsContent>
       </Tabs>
     </div>

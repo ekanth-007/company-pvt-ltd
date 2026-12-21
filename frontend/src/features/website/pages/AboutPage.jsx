@@ -54,7 +54,7 @@ export function AboutPage() {
               {ABOUT_CONTENT.missionVision.map((item, idx) => (
                 <article
                   key={item.label}
-                  className="bp-reveal border border-[color:var(--bp-rule-dark)] bg-[color:var(--bp-whiteprint-alt)] p-6"
+                  className="home-blueprint__matrix-cell bp-reveal border border-[color:var(--bp-rule-dark)] bg-[color:var(--bp-whiteprint-alt)] p-6"
                 >
                   <span className="text-xs font-medium text-[color:var(--bp-ink-dark-muted)]">
                     <span className="home-blueprint__num mr-2">0{idx + 1}</span>
@@ -91,7 +91,7 @@ export function AboutPage() {
             {ABOUT_CONTENT.values.map((value, idx) => (
               <article
                 key={value.title}
-                className="bp-reveal bg-[color:var(--bp-whiteprint)] p-6"
+                className="home-blueprint__matrix-cell bp-reveal bg-[color:var(--bp-whiteprint)] p-6"
               >
                 <span className="home-blueprint__num block text-xs text-[color:var(--bp-ink-dark-muted)]">
                   0{idx + 1}
@@ -137,7 +137,7 @@ export function AboutPage() {
                 <div>
                   <h3 className="home-blueprint__item-title flex items-center gap-2 text-[color:var(--bp-ink-dark)]">
                     <Compass
-                      className="h-4 w-4 shrink-0 text-[color:var(--color-primary)]"
+                      className="bp-icon-subtle h-4 w-4 shrink-0 text-[color:var(--color-primary)]"
                       aria-hidden="true"
                     />
                     <span>{group.title}</span>

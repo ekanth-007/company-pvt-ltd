@@ -473,6 +473,43 @@ class Phase7BillingReportsSettingsDashboardTest {
                 .andExpect(jsonPath("$.premiumPlanPrice").value("₹14,999"))
                 .andExpect(jsonPath("$.enterprisePlanPrice").value("₹29,999+"));
 
+        // ADMIN can update general CMS copy without altering previously saved SUPER_ADMIN custom plan prices
+        mockMvc.perform(put("/api/settings/cms")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "siteTitle", "Friendship Enterprise Solutions",
+                                "metaDescription", "Updated SEO description",
+                                "announcementBannerEnabled", false,
+                                "maintenanceMode", false
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.item.siteTitle").value("Friendship Enterprise Solutions"))
+                .andExpect(jsonPath("$.item.basicPlanPrice").value("₹3,499"));
+
+        // Reject invalid websiteUrl scheme and invalid escalationEmail
+        mockMvc.perform(put("/api/settings/organization")
+                        .header("Authorization", "Bearer " + superToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "companyName", "Friendship Global Tech",
+                                "supportEmail", "care@friendship.local",
+                                "websiteUrl", "ftp://invalid.local",
+                                "defaultTimezone", "Asia/Kolkata",
+                                "defaultCurrency", "INR"
+                        ))))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("INVALID_WEBSITE_URL"));
+
+        mockMvc.perform(put("/api/settings/notifications")
+                        .header("Authorization", "Bearer " + superToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "digestFrequency", "DAILY",
+                                "escalationEmail", "not-an-email"
+                        ))))
+                .andExpect(status().isBadRequest());
+
         mockMvc.perform(put("/api/admin/profile")
                         .header("Authorization", "Bearer " + superToken)
                         .contentType(MediaType.APPLICATION_JSON)

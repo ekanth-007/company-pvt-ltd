@@ -11,6 +11,7 @@ import {
   getClientDashboard,
   getClientProfile,
   getClientProject,
+  getClientUnreadNotificationsCount,
   listClientDocuments,
   listClientNotifications,
   listClientProjects,
@@ -24,7 +25,10 @@ export const CLIENT_PORTAL_QUERY_KEYS = Object.freeze({
   dashboard: queryKeys.feature('client-dashboard'),
   projects: queryKeys.feature('client-projects'),
   documents: queryKeys.feature('client-documents'),
-  notifications: queryKeys.feature('client-notifications'),
+  notifications: {
+    ...queryKeys.feature('client-notifications'),
+    unreadCount: () => ['client-notifications', 'unread-count'],
+  },
   profile: queryKeys.feature('client-profile'),
 });
 
@@ -140,6 +144,15 @@ export function useClientNotifications(params = {}, options = {}) {
   });
 }
 
+export function useClientUnreadNotificationsCount(options = {}) {
+  return useQuery({
+    queryKey: CLIENT_PORTAL_QUERY_KEYS.notifications.unreadCount(),
+    queryFn: () => getClientUnreadNotificationsCount(),
+    retry: shouldRetryClientQuery,
+    ...options,
+  });
+}
+
 export function useMarkClientNotificationReadMutation(options = {}) {
   const queryClient = useQueryClient();
   const { onSuccess, ...restOptions } = options;
@@ -148,7 +161,7 @@ export function useMarkClientNotificationReadMutation(options = {}) {
     mutationFn: markClientNotificationRead,
     onSuccess: async (data, variables, context) => {
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: CLIENT_PORTAL_QUERY_KEYS.notifications.lists() }),
+        queryClient.invalidateQueries({ queryKey: CLIENT_PORTAL_QUERY_KEYS.notifications.all }),
         queryClient.invalidateQueries({ queryKey: CLIENT_PORTAL_QUERY_KEYS.dashboard.all }),
       ]);
       if (onSuccess) await onSuccess(data, variables, context);
@@ -165,7 +178,7 @@ export function useMarkAllClientNotificationsReadMutation(options = {}) {
     mutationFn: markAllClientNotificationsRead,
     onSuccess: async (data, variables, context) => {
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: CLIENT_PORTAL_QUERY_KEYS.notifications.lists() }),
+        queryClient.invalidateQueries({ queryKey: CLIENT_PORTAL_QUERY_KEYS.notifications.all }),
         queryClient.invalidateQueries({ queryKey: CLIENT_PORTAL_QUERY_KEYS.dashboard.all }),
       ]);
       if (onSuccess) await onSuccess(data, variables, context);

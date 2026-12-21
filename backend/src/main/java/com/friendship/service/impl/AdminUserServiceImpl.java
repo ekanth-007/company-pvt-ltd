@@ -7,6 +7,7 @@ import com.friendship.dto.response.RolesMatrixResponse;
 import com.friendship.dto.response.RolesMatrixResponse.RoleDefinitionDto;
 import com.friendship.dto.response.RolesMatrixResponse.RoleMatrixRowDto;
 import com.friendship.dto.response.UserDto;
+import com.friendship.entity.EmployeeProfile;
 import com.friendship.entity.Permission;
 import com.friendship.entity.Role;
 import com.friendship.entity.User;
@@ -17,6 +18,7 @@ import com.friendship.exception.DuplicateResourceException;
 import com.friendship.exception.ForbiddenException;
 import com.friendship.exception.ResourceNotFoundException;
 import com.friendship.mapper.AuthMapper;
+import com.friendship.repository.EmployeeProfileRepository;
 import com.friendship.repository.PermissionRepository;
 import com.friendship.repository.RefreshTokenRepository;
 import com.friendship.repository.RoleRepository;
@@ -28,6 +30,8 @@ import com.friendship.util.HashUtils;
 import com.friendship.util.PaginationUtils;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -52,6 +56,8 @@ public class AdminUserServiceImpl implements AdminUserService {
     private final RoleRepository roleRepository;
     private final PermissionRepository permissionRepository;
     private final RefreshTokenRepository refreshTokenRepository;
+    private final EmployeeProfileRepository employeeProfileRepository;
+    private final EmployeeProfileSyncHelper employeeProfileSyncHelper;
     private final PasswordEncoder passwordEncoder;
     private final AuthMapper authMapper;
     private final AuditLogService auditLogService;
@@ -73,11 +79,16 @@ public class AdminUserServiceImpl implements AdminUserService {
 
             if (search != null && !search.isBlank()) {
                 String pattern = "%" + search.trim().toLowerCase() + "%";
+                Subquery<Long> codeMatch = query.subquery(Long.class);
+                Root<EmployeeProfile> epRoot = codeMatch.from(EmployeeProfile.class);
+                codeMatch.select(epRoot.get("user").get("id"))
+                        .where(cb.like(cb.lower(epRoot.get("employeeCode")), pattern));
                 predicates.add(cb.or(
                         cb.like(cb.lower(root.get("fullName")), pattern),
                         cb.like(cb.lower(root.get("email")), pattern),
                         cb.like(cb.lower(root.get("department")), pattern),
-                        cb.like(cb.lower(root.get("jobTitle")), pattern)
+                        cb.like(cb.lower(root.get("jobTitle")), pattern),
+                        root.get("id").in(codeMatch)
                 ));
             }
 
@@ -104,7 +115,14 @@ public class AdminUserServiceImpl implements AdminUserService {
             return cb.and(predicates.toArray(Predicate[]::new));
         };
 
-        Page<UserDto> result = userRepository.findAll(spec, pageable).map(authMapper::toUserDto);
+        Map<Long, String> employeeCodesByUserId = employeeProfileRepository.findAll().stream()
+                .collect(Collectors.toMap(
+                        ep -> ep.getUser().getId(),
+                        EmployeeProfile::getEmployeeCode,
+                        (a, b) -> a
+                ));
+        Page<UserDto> result = userRepository.findAll(spec, pageable)
+                .map(u -> authMapper.toUserDto(u, employeeCodesByUserId.get(u.getId())));
         boolean canWriteUsers = SecurityUtils.hasAuthority("users:write");
         Map<String, Object> capabilities = Map.of(
                 "canCreate", canWriteUsers,
@@ -126,7 +144,7 @@ public class AdminUserServiceImpl implements AdminUserService {
         User user = userRepository.findById(id)
                 .filter(u -> u.getDeletedAt() == null)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found."));
-        return authMapper.toUserDto(user);
+        return authMapper.toUserDto(user, employeeProfileSyncHelper.findEmployeeCode(user.getId()));
     }
 
     @Override
@@ -158,8 +176,11 @@ public class AdminUserServiceImpl implements AdminUserService {
         user.setRoles(new HashSet<>(Set.of(role)));
 
         User saved = userRepository.save(user);
+        String employeeCode = request.role() != RoleCode.CLIENT
+                ? employeeProfileSyncHelper.ensureProfileForUser(saved, false)
+                : null;
         auditCurrentActor("ADMIN_USER_CREATED", String.valueOf(saved.getId()), ipAddress);
-        return authMapper.toUserDto(saved);
+        return authMapper.toUserDto(saved, employeeCode);
     }
 
     @Override
@@ -202,11 +223,14 @@ public class AdminUserServiceImpl implements AdminUserService {
         }
 
         User saved = userRepository.save(user);
+        String employeeCode = request.role() != RoleCode.CLIENT
+                ? employeeProfileSyncHelper.ensureProfileForUser(saved, true)
+                : employeeProfileSyncHelper.findEmployeeCode(saved.getId());
         if (targetStatus != UserStatus.ACTIVE) {
             refreshTokenRepository.revokeAllForUser(saved.getId(), Instant.now());
         }
         auditCurrentActor("ADMIN_USER_UPDATED", String.valueOf(saved.getId()), ipAddress);
-        return authMapper.toUserDto(saved);
+        return authMapper.toUserDto(saved, employeeCode);
     }
 
     @Override
@@ -236,7 +260,7 @@ public class AdminUserServiceImpl implements AdminUserService {
             refreshTokenRepository.revokeAllForUser(saved.getId(), Instant.now());
         }
         auditCurrentActor("ADMIN_USER_STATUS_CHANGED", String.valueOf(saved.getId()), ipAddress);
-        return authMapper.toUserDto(saved);
+        return authMapper.toUserDto(saved, employeeProfileSyncHelper.findEmployeeCode(saved.getId()));
     }
 
     @Override
@@ -256,11 +280,12 @@ public class AdminUserServiceImpl implements AdminUserService {
             throw new BusinessRuleException("LAST_SUPER_ADMIN", "Cannot delete the last active SUPER_ADMIN account.");
         }
 
-        user.setStatus(UserStatus.INACTIVE);
-        user.setDeletedAt(Instant.now());
-        userRepository.save(user);
         refreshTokenRepository.revokeAllForUser(user.getId(), Instant.now());
-        auditCurrentActor("ADMIN_USER_DELETED", String.valueOf(user.getId()), ipAddress);
+        user.getRoles().clear();
+        userRepository.flush();
+        userRepository.delete(user);
+        userRepository.flush();
+        auditCurrentActor("ADMIN_USER_DELETED", String.valueOf(id), ipAddress);
     }
 
     @Override

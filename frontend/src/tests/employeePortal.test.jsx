@@ -829,7 +829,7 @@ describe('Phase 7 Employee Portal & Team Directory', () => {
         await screen.findByRole('heading', { name: 'API Task Validation Check' })
       ).toBeInTheDocument();
 
-      await user.selectOptions(screen.getByLabelText(/Task Status/i), 'DONE');
+      await user.selectOptions(screen.getByLabelText(/Task Status/i), 'REVIEW');
       await user.click(screen.getByRole('button', { name: /Update Status/i }));
 
       expect(
@@ -846,6 +846,95 @@ describe('Phase 7 Employee Portal & Team Directory', () => {
 
       expect(await screen.findByText(/Profile validation failed/i)).toBeInTheDocument();
       expect(screen.getByText(/Enter a valid corporate phone extension/i)).toBeInTheDocument();
+    });
+
+    it('renders flat PagedResponse pagination and supports admin Team Directory member creation', async () => {
+      clearAllEmployeeEnvs();
+      vi.stubEnv('VITE_TEAM_ENDPOINT', '/team');
+
+      const user = userEvent.setup();
+
+      const getSpy = vi.spyOn(http, 'get').mockImplementation(async (url) => {
+        if (url === '/team') {
+          return {
+            data: {
+              items: [],
+              page: 1,
+              pageSize: 6,
+              totalItems: 0,
+              totalPages: 1,
+              capabilities: { canManageTeam: true },
+              filters: { departments: ['', 'Engineering'] },
+            },
+          };
+        }
+        if (url === '/team/assignees') {
+          return {
+            data: [
+              {
+                id: 7,
+                name: 'Rohan Mehta',
+                email: 'rohan@friendship.local',
+                role: 'DEVELOPER',
+                department: 'Engineering',
+                jobTitle: 'Backend Engineer',
+              },
+            ],
+          };
+        }
+        return { data: {} };
+      });
+
+      const postSpy = vi.spyOn(http, 'post').mockResolvedValueOnce({
+        data: {
+          item: {
+            id: 1,
+            userId: 7,
+            employeeCode: 'EMP-7',
+            name: 'Rohan Mehta',
+            roleTitle: 'Backend Engineer',
+            department: 'Engineering',
+            email: 'rohan@friendship.local',
+            availabilityStatus: 'AVAILABLE',
+            skills: ['Java', 'Spring Boot'],
+          },
+          capabilities: { canManageTeam: true },
+        },
+      });
+
+      renderEmployeeRoutes(['/admin/team']);
+
+      expect(await screen.findByText(/No matching team members/i)).toBeInTheDocument();
+      const addBtn = await screen.findByRole('button', { name: /Add \/ Update Member/i });
+      await user.click(addBtn);
+
+      const dialog = await screen.findByRole('dialog');
+      const staffSelect = within(dialog).getByLabelText(/Staff Member/i);
+      expect(
+        await within(staffSelect).findByRole('option', { name: /Rohan Mehta/i })
+      ).toBeInTheDocument();
+      await user.selectOptions(staffSelect, '7');
+
+      expect(within(dialog).getByLabelText(/Designation \/ Role Title/i)).toHaveValue(
+        'Backend Engineer'
+      );
+      expect(within(dialog).getByLabelText(/Department/i)).toHaveValue('Engineering');
+
+      await user.type(within(dialog).getByLabelText(/Skills/i), 'Java, Spring Boot');
+      await user.click(within(dialog).getByRole('button', { name: /Save Team Profile/i }));
+
+      await waitFor(() => {
+        expect(postSpy).toHaveBeenCalledWith(
+          '/team',
+          expect.objectContaining({
+            userId: 7,
+            designation: 'Backend Engineer',
+            department: 'Engineering',
+            skills: ['Java', 'Spring Boot'],
+          })
+        );
+      });
+      expect(getSpy).toHaveBeenCalledWith('/team/assignees');
     });
   });
 });

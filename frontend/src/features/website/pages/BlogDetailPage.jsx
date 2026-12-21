@@ -5,6 +5,8 @@ import { EmptyState } from '@/components/feedback/EmptyState';
 import { Button } from '@/components/ui/Button';
 import { CtaBanner } from '@/features/website/components/CtaBanner';
 import { SeoHead } from '@/features/website/components/SeoHead';
+import { usePublicBlogDetail, usePublicBlogs } from '@/features/blogs/hooks/useBlogQueries';
+import { getPublicBlogsEndpoint } from '@/features/blogs/services/blogService';
 import { BLOG_POSTS } from '@/features/website/data/workWebsiteData';
 import { useBlueprintReveal } from '@/hooks/useBlueprintReveal';
 
@@ -14,13 +16,35 @@ import { useBlueprintReveal } from '@/hooks/useBlueprintReveal';
  */
 export function BlogDetailPage() {
   const { slug } = useParams();
-  const post = BLOG_POSTS.find((item) => item.slug === slug);
+  const hasPublicApi = Boolean(getPublicBlogsEndpoint());
+  const detailQuery = usePublicBlogDetail(slug);
+  const publicBlogsQuery = usePublicBlogs();
+
+  const fallbackPost = BLOG_POSTS.find((item) => item.slug === slug) || null;
+  const post = hasPublicApi ? detailQuery.data || fallbackPost : fallbackPost;
+
   const rootRef = React.useRef(null);
   useBlueprintReveal(rootRef, {
     staggerSelector: '.bp-reveal',
     staggerMs: 50,
-    triggerKey: slug || '',
+    triggerKey: `${slug || ''}-${post?.title || ''}`,
   });
+
+  if (hasPublicApi && detailQuery.isLoading) {
+    return (
+      <div ref={rootRef} className="home-blueprint">
+        <SeoHead
+          title="Loading Article"
+          description="Loading editorial article from Friendship Engineering Journal."
+        />
+        <section className="home-blueprint__band-light">
+          <div className="home-blueprint__container max-w-3xl py-16 text-center text-sm text-[color:var(--bp-ink-dark-muted)]">
+            Loading article...
+          </div>
+        </section>
+      </div>
+    );
+  }
 
   if (!post) {
     return (
@@ -32,7 +56,7 @@ export function BlogDetailPage() {
         <section className="home-blueprint__band-light">
           <div className="home-blueprint__container max-w-3xl">
             <EmptyState
-              className="rounded-none border-[color:var(--bp-rule-dark-strong)] bg-[color:var(--bp-whiteprint)]"
+              className="border-[color:var(--bp-rule-dark-strong)] bg-[color:var(--bp-whiteprint)]"
               icon={BookOpen}
               title="Article not found"
               description="The requested article could not be found. Browse all engineering notes or get in touch with our team."
@@ -56,7 +80,12 @@ export function BlogDetailPage() {
     );
   }
 
-  const relatedPosts = BLOG_POSTS.filter((item) => item.slug !== post.slug).slice(0, 2);
+  const allPosts = Array.isArray(publicBlogsQuery.data?.items)
+    ? publicBlogsQuery.data.items
+    : BLOG_POSTS;
+  const relatedPosts = allPosts.filter((item) => item.slug !== post.slug).slice(0, 2);
+  const takeaways = Array.isArray(post.takeaways) ? post.takeaways : [];
+  const sections = Array.isArray(post.sections) ? post.sections : [];
 
   return (
     <article ref={rootRef} className="home-blueprint">
@@ -105,25 +134,27 @@ export function BlogDetailPage() {
 
       <section className="home-blueprint__band-light">
         <div className="home-blueprint__container max-w-4xl space-y-10">
-          <div className="bp-reveal border border-[color:var(--bp-rule-dark-strong)] bg-[color:var(--bp-whiteprint-alt)] p-6 sm:p-8">
-            <h2 className="home-blueprint__item-title mb-4 text-[color:var(--bp-ink-dark)]">
-              Key Takeaways
-            </h2>
-            <ul className="space-y-2.5 text-sm leading-relaxed text-[color:var(--bp-ink-dark)]">
-              {post.takeaways.map((item) => (
-                <li key={item} className="flex items-start gap-2.5">
-                  <CheckCircle2
-                    className="mt-0.5 h-4 w-4 shrink-0 text-[color:var(--color-primary)]"
-                    aria-hidden="true"
-                  />
-                  <span>{item}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
+          {takeaways.length > 0 ? (
+            <div className="bp-reveal border border-[color:var(--bp-rule-dark-strong)] bg-[color:var(--bp-whiteprint-alt)] p-6 sm:p-8">
+              <h2 className="home-blueprint__item-title mb-4 text-[color:var(--bp-ink-dark)]">
+                Key Takeaways
+              </h2>
+              <ul className="space-y-2.5 text-sm leading-relaxed text-[color:var(--bp-ink-dark)]">
+                {takeaways.map((item) => (
+                  <li key={item} className="flex items-start gap-2.5">
+                    <CheckCircle2
+                      className="mt-0.5 h-4 w-4 shrink-0 text-[color:var(--color-primary)]"
+                      aria-hidden="true"
+                    />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
 
           <div className="divide-y divide-[color:var(--bp-rule-dark)] border-t border-[color:var(--bp-rule-dark)]">
-            {post.sections.map((section, idx) => (
+            {sections.map((section, idx) => (
               <section key={section.heading} className="bp-reveal space-y-3 py-8">
                 <div className="flex items-baseline gap-3">
                   <span className="home-blueprint__num text-xs text-[color:var(--bp-ink-dark-muted)]">

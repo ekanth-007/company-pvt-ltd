@@ -6,6 +6,7 @@ import com.friendship.dto.request.EmployeeRequests.EmployeeProfileUpdateRequest;
 import com.friendship.dto.request.EmployeeRequests.LeaveCreateRequest;
 import com.friendship.dto.request.TaskCreateRequest.TaskCommentRequest;
 import com.friendship.dto.request.TaskCreateRequest.TaskPatchRequest;
+import com.friendship.dto.request.TaskCreateRequest.TaskSubmitRequest;
 import com.friendship.dto.request.TeamMemberUpsertRequest;
 import com.friendship.dto.response.CrmDetailResponse;
 import com.friendship.dto.response.DocumentDto;
@@ -17,7 +18,9 @@ import com.friendship.dto.response.EmployeeResponses.EmployeeProjectDetailRespon
 import com.friendship.dto.response.EmployeeResponses.LeaveItemDto;
 import com.friendship.dto.response.ProjectDto;
 import com.friendship.dto.response.TaskDto;
+import com.friendship.dto.response.TaskDto.TaskAttachmentDto;
 import com.friendship.dto.response.TeamMemberDto;
+import org.springframework.web.multipart.MultipartFile;
 
 public interface EmployeeWorkspaceService {
 
@@ -53,6 +56,12 @@ public interface EmployeeWorkspaceService {
 
     CrmDetailResponse<TaskDto> updateMyTask(Long id, TaskPatchRequest request, String ipAddress);
 
+    CrmDetailResponse<TaskDto> startMyTask(Long id, String ipAddress);
+
+    CrmDetailResponse<TaskDto> submitMyTask(Long id, TaskSubmitRequest request, String ipAddress);
+
+    TaskAttachmentDto uploadMyTaskAttachment(Long id, MultipartFile file, String attachmentType, String ipAddress);
+
     CrmDetailResponse<TaskDto> addMyTaskComment(Long id, TaskCommentRequest request, String ipAddress);
 
     PagedResponse<DocumentDto> listMyDocuments(
@@ -74,4 +83,6 @@ public interface EmployeeWorkspaceService {
     EmployeeProfileDto getEmployeeProfile();
 
     EmployeeProfileDto updateEmployeeProfile(EmployeeProfileUpdateRequest request, String ipAddress);
+
+    java.util.List<java.util.Map<String, Object>> listAssignableStaff();
 }

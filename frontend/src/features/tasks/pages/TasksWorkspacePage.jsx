@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
   CalendarDays,
+  CheckCircle2,
   Columns3,
   List,
   OctagonAlert,
@@ -39,6 +40,8 @@ import {
 } from '@/features/tasks/constants/taskVocabulary';
 import {
   useDeleteTaskMutation,
+  useReviewTaskMutation,
+  useTaskReviewQueue,
   useTasksList,
   useUpdateTaskStatusMutation,
 } from '@/features/tasks/hooks/useTaskQueries';
@@ -583,6 +586,10 @@ export function TasksWorkspacePage() {
               <CalendarDays className="mr-1.5 h-4 w-4" aria-hidden="true" />
               Calendar Schedule
             </TabsTrigger>
+            <TabsTrigger value="review-queue">
+              <CheckCircle2 className="mr-1.5 h-4 w-4" aria-hidden="true" />
+              Review Queue
+            </TabsTrigger>
           </TabsList>
 
           <TabsContent value="list" className="space-y-4">
@@ -665,6 +672,10 @@ export function TasksWorkspacePage() {
               <TaskCalendarView tasks={tasks} />
             )}
           </TabsContent>
+
+          <TabsContent value="review-queue">
+            <TaskReviewQueueTab enabled={viewMode === 'review-queue'} />
+          </TabsContent>
         </Tabs>
       )}
 
@@ -675,6 +686,90 @@ export function TasksWorkspacePage() {
         task={dialogState.task}
         capabilities={capabilities}
       />
+    </div>
+  );
+}
+
+function TaskReviewQueueTab({ enabled }) {
+  const { toast } = useToast();
+  const [feedbackById, setFeedbackById] = React.useState({});
+  const queueQuery = useTaskReviewQueue({ page: 1, pageSize: 50 }, { enabled });
+  const reviewMut = useReviewTaskMutation();
+
+  const items = queueQuery.data?.items || [];
+
+  const handleDecision = async (taskId, decision) => {
+    const feedback = String(feedbackById[taskId] || '').trim();
+    if (decision !== 'APPROVED' && !feedback) {
+      toast({
+        title: 'Feedback required',
+        description: 'Enter review feedback explaining requested corrections before rejecting.',
+        variant: 'error',
+      });
+      return;
+    }
+    try {
+      await reviewMut.mutateAsync({ id: taskId, decision, feedback });
+      toast({
+        title: decision === 'APPROVED' ? 'Task approved & completed' : 'Task returned for revision',
+        variant: decision === 'APPROVED' ? 'success' : 'info',
+      });
+    } catch (error) {
+      toast({ title: 'Review failed', description: error?.message, variant: 'error' });
+    }
+  };
+
+  if (queueQuery.isLoading) {
+    return <p className="py-6 text-sm text-ink-muted">Loading submitted tasks awaiting review...</p>;
+  }
+  if (items.length === 0) {
+    return (
+      <EmptyState
+        title="No tasks pending review"
+        description="Tasks submitted for review by employees will appear here for approval or feedback."
+      />
+    );
+  }
+  return (
+    <div className="space-y-3">
+      {items.map((t) => (
+        <Card key={t.id}>
+          <CardContent className="space-y-3 pt-5">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <Link to={`/admin/tasks/${t.id}`} className="font-semibold text-brand-blue hover:underline">
+                  {t.title}
+                </Link>
+                <p className="mt-0.5 text-xs text-ink-muted">
+                  Assignee: {t.assigneeName || 'Unassigned'} &bull; Project: {t.projectName || 'General'} &bull; Progress: {t.progressPercent ?? 100}%
+                </p>
+              </div>
+              <Badge variant="accent">{getTaskStatusMeta(t.status).label}</Badge>
+            </div>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <Input
+                value={feedbackById[t.id] || ''}
+                onChange={(e) => setFeedbackById((prev) => ({ ...prev, [t.id]: e.target.value }))}
+                placeholder="Review feedback (required if rejecting)..."
+                className="flex-1"
+              />
+              <div className="flex gap-2">
+                <Button size="sm" disabled={reviewMut.isPending} onClick={() => handleDecision(t.id, 'APPROVED')}>
+                  Approve
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={reviewMut.isPending}
+                  onClick={() => handleDecision(t.id, 'REJECTED')}
+                >
+                  Reject
+                </Button>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      ))}
     </div>
   );
 }

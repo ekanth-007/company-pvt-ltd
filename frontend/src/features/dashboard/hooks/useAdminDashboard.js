@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { QueryClient, QueryClientContext, useQuery } from '@tanstack/react-query';
+import { QueryClient, QueryClientContext, keepPreviousData, useQuery } from '@tanstack/react-query';
 import {
   DEFAULT_ADMIN_DASHBOARD_DATE_RANGE,
   fetchAdminDashboardMetrics,
@@ -42,6 +42,7 @@ export function useAdminDashboard({
       queryKey: adminDashboardQueryKeys.list({ dateRange: normalizedRange }),
       queryFn: () => fetchAdminDashboardMetrics({ dateRange: normalizedRange }),
       enabled,
+      placeholderData: keepPreviousData,
       retry: (failureCount, error) => {
         if (error?.isConfigurationError || error?.isUnauthorized || error?.isForbidden) {
           return false;

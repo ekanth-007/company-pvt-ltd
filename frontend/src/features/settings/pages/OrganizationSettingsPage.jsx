@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import {
@@ -38,7 +38,7 @@ import {
   CURRENCY_OPTIONS,
   DIGEST_FREQUENCY_OPTIONS,
   TIMEZONE_OPTIONS,
-  cmsSettingsSchema,
+  cmsContentSettingsSchema,
   notificationSettingsSchema,
   organizationSettingsSchema,
 } from '@/features/settings/schemas/settingsSchemas';
@@ -103,7 +103,25 @@ function applyServerFieldErrors(error, form, allowedFields) {
 export function OrganizationSettingsPage() {
   useDocumentTitle('Organization & Platform Settings');
   const { toast } = useToast();
-  const [activeTab, setActiveTab] = React.useState('organization');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawTab = searchParams.get('tab');
+  const initialTab = ['organization', 'notifications', 'cms'].includes(rawTab)
+    ? rawTab
+    : 'organization';
+  const [activeTab, setActiveTab] = React.useState(initialTab);
+
+  React.useEffect(() => {
+    if (['organization', 'notifications', 'cms'].includes(rawTab) && rawTab !== activeTab) {
+      setActiveTab(rawTab);
+    }
+  }, [rawTab, activeTab]);
+
+  const handleTabChange = (nextTab) => {
+    setActiveTab(nextTab);
+    const next = new URLSearchParams(searchParams);
+    next.set('tab', nextTab);
+    setSearchParams(next, { replace: true });
+  };
 
   const orgQuery = useOrganizationSettings();
   const notifQuery = useNotificationSettings();
@@ -154,7 +172,7 @@ export function OrganizationSettingsPage() {
   });
 
   const cmsForm = useForm({
-    resolver: zodResolver(cmsSettingsSchema),
+    resolver: zodResolver(cmsContentSettingsSchema),
     defaultValues: {
       siteTitle: '',
       metaDescription: '',
@@ -209,10 +227,6 @@ export function OrganizationSettingsPage() {
         announcementBannerEnabled: Boolean(cmsData.item.announcementBannerEnabled),
         announcementBannerText: cmsData.item.announcementBannerText || '',
         maintenanceMode: Boolean(cmsData.item.maintenanceMode),
-        basicPlanPrice: cmsData.item.basicPlanPrice,
-        standardPlanPrice: cmsData.item.standardPlanPrice,
-        premiumPlanPrice: cmsData.item.premiumPlanPrice,
-        enterprisePlanPrice: cmsData.item.enterprisePlanPrice,
       });
     }
   }, [cmsData, cmsForm]);
@@ -296,7 +310,7 @@ export function OrganizationSettingsPage() {
         </div>
       </div>
 
-      <Tabs value={activeTab} onValueChange={setActiveTab}>
+      <Tabs value={activeTab} onValueChange={handleTabChange}>
         <TabsList aria-label="Settings sections">
           <TabsTrigger value="organization">Organization Settings</TabsTrigger>
           <TabsTrigger value="notifications">Notification Settings</TabsTrigger>
@@ -344,6 +358,13 @@ export function OrganizationSettingsPage() {
                 </div>
               </CardHeader>
               <CardContent>
+                {!canEditOrg ? (
+                  <Alert variant="info" title="Read-only access" className="mb-4">
+                    You can review organization configuration, but <code>settings:write</code>{' '}
+                    permission is required to save changes.
+                  </Alert>
+                ) : null}
+
                 {updateOrgMutation.isError ? (
                   <Alert
                     variant="error"
@@ -632,6 +653,13 @@ export function OrganizationSettingsPage() {
                 </div>
               </CardHeader>
               <CardContent>
+                {!canEditNotif ? (
+                  <Alert variant="info" title="Read-only access" className="mb-4">
+                    You can review notification routing rules, but <code>settings:write</code>{' '}
+                    permission is required to save changes.
+                  </Alert>
+                ) : null}
+
                 {updateNotifMutation.isError ? (
                   <Alert
                     variant="error"
@@ -826,6 +854,13 @@ export function OrganizationSettingsPage() {
                 </div>
               </CardHeader>
               <CardContent>
+                {!canEditCms ? (
+                  <Alert variant="info" title="Read-only access" className="mb-4">
+                    You can review website metadata settings, but <code>settings:write</code>{' '}
+                    permission is required to save changes.
+                  </Alert>
+                ) : null}
+
                 {updateCmsMutation.isError ? (
                   <Alert variant="error" title="Unable to save CMS settings" className="mb-4">
                     {updateCmsMutation.error?.message || 'CMS settings update failed.'}

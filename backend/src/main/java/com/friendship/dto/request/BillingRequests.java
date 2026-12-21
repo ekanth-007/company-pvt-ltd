@@ -79,7 +79,9 @@ public final class BillingRequests {
             String referenceNumber,
 
             @Size(max = 1000)
-            String notes
+            String notes,
+
+            Long projectId
     ) {
     }
 

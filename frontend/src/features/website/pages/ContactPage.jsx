@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation } from '@tanstack/react-query';
 import { Controller, useForm } from 'react-hook-form';
@@ -111,8 +111,29 @@ export function ContactPage() {
   const rootRef = React.useRef(null);
   useBlueprintReveal(rootRef, { staggerSelector: '.bp-reveal', staggerMs: 50 });
 
+  const [searchParams] = useSearchParams();
   const { toast } = useToast();
   const [submittedResult, setSubmittedResult] = React.useState(null);
+
+  const prefilledValues = React.useMemo(() => {
+    const requestedService = searchParams.get('service') || '';
+    const requestedPlan = searchParams.get('plan') || '';
+    const requestedBudget = searchParams.get('budget') || '';
+    const validService = SERVICE_INTEREST_OPTIONS.some((o) => o.value === requestedService)
+      ? requestedService
+      : contactEnquiryDefaultValues.serviceInterest;
+    const validBudget = BUDGET_RANGE_OPTIONS.some((o) => o.value === requestedBudget)
+      ? requestedBudget
+      : contactEnquiryDefaultValues.budgetRange;
+    return {
+      ...contactEnquiryDefaultValues,
+      serviceInterest: validService,
+      budgetRange: validBudget,
+      message: requestedPlan
+        ? `Interested in ${requestedPlan}. Please share scope, timeline, and commercial details.`
+        : contactEnquiryDefaultValues.message,
+    };
+  }, [searchParams]);
 
   const {
     register,
@@ -123,7 +144,7 @@ export function ContactPage() {
     formState: { errors },
   } = useForm({
     resolver: zodResolver(contactEnquirySchema),
-    defaultValues: contactEnquiryDefaultValues,
+    defaultValues: prefilledValues,
   });
 
   const mutation = useMutation({
@@ -187,7 +208,7 @@ export function ContactPage() {
         <div className="home-blueprint__container">
           <div className="grid gap-8 lg:grid-cols-3">
             <div className="lg:col-span-2">
-              <div className="bp-reveal border border-[color:var(--bp-rule-dark-strong)] bg-[color:var(--bp-whiteprint)]">
+              <div className="bp-reveal rounded-xl border border-[color:var(--bp-rule-dark-strong)] bg-[color:var(--bp-whiteprint)]">
                 <div className="border-b border-[color:var(--bp-rule-dark)] p-6 sm:p-8">
                   <h2 className="home-blueprint__section-head text-[color:var(--bp-ink-dark)]">
                     Project &amp; Consulting Enquiry
@@ -203,7 +224,6 @@ export function ContactPage() {
                     <div className="space-y-5" data-testid="enquiry-success-state">
                       <Alert
                         variant="success"
-                        className="rounded-none"
                         title="Thank You — Your Enquiry Has Been Received"
                       >
                         <p>{submittedResult.message}</p>
@@ -228,7 +248,6 @@ export function ContactPage() {
                       {mutation.isError ? (
                         <Alert
                           variant="error"
-                          className="rounded-none"
                           title="Submission failed — your form details were preserved"
                           action={
                             <Button
@@ -360,7 +379,7 @@ export function ContactPage() {
                         />
                       </FormField>
 
-                      <div className="space-y-1.5 border border-[color:var(--bp-rule-dark)] bg-[color:var(--bp-whiteprint-alt)] p-4">
+                      <div className="space-y-1.5 rounded-lg border border-[color:var(--bp-rule-dark)] bg-[color:var(--bp-whiteprint-alt)] p-4">
                         <div className="flex items-start gap-3">
                           <input
                             id="consent"
@@ -368,7 +387,7 @@ export function ContactPage() {
                             disabled={mutation.isPending}
                             aria-invalid={errors.consent ? true : undefined}
                             aria-describedby={errors.consent ? 'consent-error' : undefined}
-                            className="mt-1 h-4 w-4 rounded-none border-[color:var(--bp-rule-dark-strong)] text-[color:var(--color-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--bp-accent-signal)]"
+                            className="mt-1 h-4 w-4 rounded border-[color:var(--bp-rule-dark-strong)] text-[color:var(--color-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring-color)]"
                             {...register('consent')}
                           />
                           <label

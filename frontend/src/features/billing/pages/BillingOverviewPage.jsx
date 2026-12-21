@@ -26,7 +26,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/Input';
 import { Label } from '@/components/ui/Label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
+import { openAuthenticatedDownload } from '@/services/api/download';
 import { CreateInvoiceDialog } from '@/features/billing/components/CreateInvoiceDialog';
+import { ExpensesTabPanel } from '@/features/billing/components/ExpensesTabPanel';
 import { PaymentEntryDialog } from '@/features/billing/components/PaymentEntryDialog';
 import { PaymentVerificationControls } from '@/features/billing/components/PaymentVerificationControls';
 import { PaymentDetailsDialog } from '@/features/payments/components/PaymentDetailsDialog';
@@ -163,8 +165,8 @@ export function BillingOverviewPage() {
     setActionBusyId(`${entityType}-${record.id}-${actionType}`);
     try {
       const result = await requestBillingDocumentAction({ entityType, record, actionType });
-      if (result.url && typeof window !== 'undefined') {
-        window.open(result.url, '_blank', 'noopener,noreferrer');
+      if (result.url) {
+        await openAuthenticatedDownload(result.url, result.fileName);
       }
       if (
         actionType === 'print' &&
@@ -196,7 +198,7 @@ export function BillingOverviewPage() {
       render: (row) => (
         <div className="space-y-0.5">
           <Link
-            to={`/admin/billing/invoices/${row.id}`}
+            to={`/admin/finance/invoices/${row.id}`}
             className="font-semibold text-brand-blue hover:text-navy-800 hover:underline"
           >
             {row.invoiceNumber}
@@ -246,7 +248,7 @@ export function BillingOverviewPage() {
         <div className="flex flex-wrap items-center gap-1.5">
           <Button asChild variant="outline" size="sm">
             <Link
-              to={`/admin/billing/invoices/${row.id}`}
+              to={`/admin/finance/invoices/${row.id}`}
               aria-label={`Inspect invoice ${row.invoiceNumber}`}
             >
               <Eye className="h-3.5 w-3.5" aria-hidden="true" />
@@ -331,7 +333,7 @@ export function BillingOverviewPage() {
         <div className="space-y-0.5">
           {row.invoiceId ? (
             <Link
-              to={`/admin/billing/invoices/${row.invoiceId}`}
+              to={`/admin/finance/invoices/${row.invoiceId}`}
               className="text-sm font-semibold text-brand-blue hover:text-navy-800 hover:underline"
             >
               {row.invoiceNumber || row.invoiceId}
@@ -539,6 +541,10 @@ export function BillingOverviewPage() {
           <TabsTrigger value="payments" className="gap-1.5">
             <CreditCard className="h-4 w-4" aria-hidden="true" />
             <span>Payment Records</span>
+          </TabsTrigger>
+          <TabsTrigger value="expenses" className="gap-1.5">
+            <Banknote className="h-4 w-4" aria-hidden="true" />
+            <span>Expenses</span>
           </TabsTrigger>
         </TabsList>
 
@@ -790,6 +796,10 @@ export function BillingOverviewPage() {
               )}
             </CardContent>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="expenses" className="space-y-4">
+          <ExpensesTabPanel />
         </TabsContent>
       </Tabs>
 

@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { ArrowLeft, Eye, Loader2, Plus, Save, Trash2 } from 'lucide-react';
@@ -75,6 +75,7 @@ function mapQuotationToFormValues(quotation) {
 
 export function QuotationFormPage() {
   const { id } = useParams();
+  const [searchParams] = useSearchParams();
   const isEditMode = Boolean(id);
   const { toast } = useToast();
   const serviceConfig = getSalesServiceConfig();
@@ -98,6 +99,25 @@ export function QuotationFormPage() {
       : 'New Quotation'
   );
 
+  const initialFormValues = React.useMemo(() => {
+    if (isEditMode) return quotationFormDefaultValues;
+    const opportunityId = searchParams.get('opportunityId') || '';
+    const clientId = searchParams.get('organizationId') || '';
+    const clientName = searchParams.get('clientName') || '';
+    const title = searchParams.get('title') || '';
+    const contactName = searchParams.get('contactName') || '';
+    const contactEmail = searchParams.get('contactEmail') || '';
+    return {
+      ...quotationFormDefaultValues,
+      opportunityId,
+      clientId,
+      clientName,
+      title: title ? `${title} — Proposal` : '',
+      contactName,
+      contactEmail,
+    };
+  }, [isEditMode, searchParams]);
+
   const {
     control,
     register,
@@ -107,7 +127,7 @@ export function QuotationFormPage() {
     formState: { errors },
   } = useForm({
     resolver: zodResolver(quotationFormSchema),
-    defaultValues: quotationFormDefaultValues,
+    defaultValues: initialFormValues,
   });
 
   const { fields, append, remove } = useFieldArray({
@@ -167,13 +187,22 @@ export function QuotationFormPage() {
     if (!serviceConfig.isConfigured) return;
     if (isEditMode && !canEdit) return;
 
+    const effectiveEditId = isEditMode ? id : savedResponse?.item?.id;
+    const baselineClientName = activeQuotation?.clientName || searchParams.get('clientName') || '';
+    const keepLinkedClientId =
+      values.clientId &&
+      (!baselineClientName ||
+        String(values.clientName || '')
+          .trim()
+          .toLowerCase() === String(baselineClientName).trim().toLowerCase());
+
     const payload = {
       title: values.title,
       clientName: values.clientName,
-      clientId: values.clientId || undefined,
+      clientId: keepLinkedClientId ? values.clientId : undefined,
       contactName: values.contactName || undefined,
       contactEmail: values.contactEmail || undefined,
-      opportunityId: values.opportunityId || undefined,
+      opportunityId: values.opportunityId ? Number(values.opportunityId) : undefined,
       currency: values.currency,
       issueDate: values.issueDate || undefined,
       validUntil: values.validUntil || undefined,
@@ -191,8 +220,8 @@ export function QuotationFormPage() {
       })),
     };
 
-    if (isEditMode) {
-      updateMutation.mutate({ id, payload });
+    if (effectiveEditId) {
+      updateMutation.mutate({ id: effectiveEditId, payload });
     } else {
       createMutation.mutate(payload);
     }
@@ -395,7 +424,7 @@ export function QuotationFormPage() {
                 className="sm:col-span-2"
               >
                 <Input
-                  placeholder="e.g., opp-101"
+                  placeholder="Optional numeric CRM Opportunity ID (e.g., 101)"
                   disabled={isFormDisabled}
                   {...register('opportunityId')}
                 />

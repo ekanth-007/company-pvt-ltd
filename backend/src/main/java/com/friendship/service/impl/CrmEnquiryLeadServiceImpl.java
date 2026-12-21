@@ -211,7 +211,20 @@ public class CrmEnquiryLeadServiceImpl implements CrmEnquiryLeadService {
         lead.setStatus(LeadStatus.NEW);
         lead.setPriority(enquiry.getPriority());
         lead.setTimeline(enquiry.getTimeline());
-        lead.setQualificationNotes(helper.firstNonBlank(enquiry.getNotes(), enquiry.getMessage()));
+        StringBuilder notesBuilder = new StringBuilder();
+        if (helper.trimToNull(enquiry.getNotes()) != null) {
+            notesBuilder.append(enquiry.getNotes().trim());
+        }
+        if (helper.trimToNull(enquiry.getMessage()) != null
+                && (notesBuilder.isEmpty() || !notesBuilder.toString().contains(enquiry.getMessage().trim()))) {
+            if (!notesBuilder.isEmpty()) notesBuilder.append("\n\nEnquiry message: ");
+            notesBuilder.append(enquiry.getMessage().trim());
+        }
+        if (helper.trimToNull(enquiry.getBudgetRange()) != null) {
+            if (!notesBuilder.isEmpty()) notesBuilder.append("\n");
+            notesBuilder.append("Budget range: ").append(enquiry.getBudgetRange().trim());
+        }
+        lead.setQualificationNotes(helper.trimToNull(notesBuilder.toString()));
         Lead savedLead = leadRepository.save(lead);
 
         enquiry.setStatus(EnquiryStatus.CONVERTED);
@@ -559,9 +572,9 @@ public class CrmEnquiryLeadServiceImpl implements CrmEnquiryLeadService {
     public void deleteEnquiry(Long id, String ipAddress) {
         Enquiry enquiry = enquiryRepository.findByIdAndDeletedAtIsNull(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Enquiry not found."));
-        enquiry.setDeletedAt(Instant.now());
-        enquiryRepository.save(enquiry);
-        helper.audit("CRM_ENQUIRY_DELETED", "ENQUIRY", enquiry.getId(), ipAddress);
+        enquiryRepository.delete(enquiry);
+        enquiryRepository.flush();
+        helper.audit("CRM_ENQUIRY_DELETED", "ENQUIRY", id, ipAddress);
     }
 
     @Override
@@ -569,9 +582,9 @@ public class CrmEnquiryLeadServiceImpl implements CrmEnquiryLeadService {
     public void deleteLead(Long id, String ipAddress) {
         Lead lead = leadRepository.findByIdAndDeletedAtIsNull(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Lead not found."));
-        lead.setDeletedAt(Instant.now());
-        leadRepository.save(lead);
-        helper.audit("CRM_LEAD_DELETED", "LEAD", lead.getId(), ipAddress);
+        leadRepository.delete(lead);
+        leadRepository.flush();
+        helper.audit("CRM_LEAD_DELETED", "LEAD", id, ipAddress);
     }
 
     private void logInternalActivity(

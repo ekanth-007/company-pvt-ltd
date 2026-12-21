@@ -201,7 +201,7 @@ describe('Core public website pages', () => {
     );
   });
 
-  it('renders TechnologiesPage with categories and explicit non-certification disclaimer', () => {
+  it('renders TechnologiesPage with categories', () => {
     renderCoreRoute('/technologies');
 
     expect(
@@ -210,9 +210,6 @@ describe('Core public website pages', () => {
         name: /Proven, Maintainable Technologies Chosen for Long-Term Fit/i,
       })
     ).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent(
-      /does not imply official vendor partnership, formal certification, or endorsement/i
-    );
     expect(screen.getByRole('heading', { name: /Frontend & User Interface/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Backend & API Engineering/i })).toBeInTheDocument();
     expect(

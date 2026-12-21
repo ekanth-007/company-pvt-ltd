@@ -12,7 +12,10 @@ import com.friendship.dto.response.ContractDto;
 import com.friendship.dto.response.CrmDetailResponse;
 import com.friendship.entity.ClientContact;
 import com.friendship.entity.Contract;
+import com.friendship.entity.Invoice;
 import com.friendship.entity.Organization;
+import com.friendship.entity.Payment;
+import com.friendship.entity.Project;
 import com.friendship.entity.Quotation;
 import com.friendship.entity.User;
 import com.friendship.enums.ContractStatus;
@@ -23,12 +26,17 @@ import com.friendship.exception.ResourceNotFoundException;
 import com.friendship.mapper.SalesMapper;
 import com.friendship.repository.ClientContactRepository;
 import com.friendship.repository.ContractRepository;
+import com.friendship.repository.InvoiceRepository;
 import com.friendship.repository.OrganizationRepository;
+import com.friendship.repository.PaymentRepository;
+import com.friendship.repository.ProjectRepository;
 import com.friendship.repository.QuotationRepository;
 import com.friendship.repository.UserRepository;
+import com.friendship.service.impl.ProjectPaymentSummaryHelper.ProjectPaymentSummary;
 import com.friendship.security.SecurityUtils;
 import com.friendship.service.ClientManagementService;
 import com.friendship.util.CodeGenerator;
+import com.friendship.util.FileUploadSecurity;
 import com.friendship.util.PaginationUtils;
 import jakarta.persistence.criteria.Predicate;
 import java.math.BigDecimal;
@@ -57,11 +65,16 @@ public class ClientManagementServiceImpl implements ClientManagementService {
     private final OrganizationRepository organizationRepository;
     private final ClientContactRepository clientContactRepository;
     private final ContractRepository contractRepository;
+    private final ProjectRepository projectRepository;
     private final QuotationRepository quotationRepository;
+    private final InvoiceRepository invoiceRepository;
+    private final PaymentRepository paymentRepository;
     private final UserRepository userRepository;
     private final SalesMapper salesMapper;
+    private final ProjectPaymentSummaryHelper projectPaymentSummaryHelper;
     private final CrmLookupHelper helper;
     private final AppProperties appProperties;
+    private final OrganizationDeletionSupport organizationDeletionSupport;
 
     @Override
     @Transactional(readOnly = true)
@@ -130,10 +143,16 @@ public class ClientManagementServiceImpl implements ClientManagementService {
     @Transactional(readOnly = true)
     public ClientRelationshipSummaryDto getRelationshipSummary(Long id) {
         findActiveOrganization(id);
-        List<ClientContact> contacts = clientContactRepository.findByOrganizationIdOrderByPrimaryDescCreatedAtDesc(id);
-        List<Contract> contracts = contractRepository.findByOrganizationIdOrderByCreatedAtDesc(id);
-        List<Quotation> quotations = quotationRepository.findByOrganizationIdAndDeletedAtIsNullOrderByUpdatedAtDesc(id);
-        return salesMapper.buildRelationshipSummary(contacts, contracts, quotations);
+        ClientFinancialContext ctx = loadClientFinancialContext(id);
+        return salesMapper.buildRelationshipSummary(
+                ctx.contacts(),
+                ctx.contracts(),
+                ctx.quotations(),
+                ctx.projects(),
+                ctx.projectSummaries(),
+                ctx.invoices(),
+                ctx.payments()
+        );
     }
 
     @Override
@@ -333,7 +352,7 @@ public class ClientManagementServiceImpl implements ClientManagementService {
         }
 
         String fileName = helper.firstNonBlank(contract.getFileName(), contract.getContractNumber() + ".pdf");
-        String mimeType = helper.firstNonBlank(contract.getMimeType(), "application/octet-stream");
+        String mimeType = FileUploadSecurity.sanitizeDownloadMimeType(contract.getMimeType(), fileName);
         return new ContractDownload(new PathResource(resolved), fileName, mimeType);
     }
 
@@ -341,9 +360,8 @@ public class ClientManagementServiceImpl implements ClientManagementService {
     @Transactional
     public void deleteClient(Long id, String ipAddress) {
         Organization org = findActiveOrganization(id);
-        org.setDeletedAt(Instant.now());
-        organizationRepository.save(org);
-        helper.audit("CLIENT_DELETED", "ORGANIZATION", org.getId(), ipAddress);
+        organizationDeletionSupport.deleteOrganizationPermanently(org);
+        helper.audit("CLIENT_DELETED", "ORGANIZATION", id, ipAddress);
     }
 
     @Override
@@ -351,6 +369,18 @@ public class ClientManagementServiceImpl implements ClientManagementService {
     public void deleteContract(Long id, String ipAddress) {
         Contract contract = contractRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Contract not found."));
+        String storageKey = helper.trimToNull(contract.getStorageKey());
+        if (storageKey != null) {
+            Path baseDir = Path.of(appProperties.getStorage().getDocumentsDir()).toAbsolutePath().normalize();
+            Path resolved = baseDir.resolve(storageKey).normalize();
+            if (resolved.startsWith(baseDir)) {
+                try {
+                    Files.deleteIfExists(resolved);
+                } catch (Exception ignored) {
+                    // Metadata deletion proceeds even if physical file is already gone
+                }
+            }
+        }
         contractRepository.delete(contract);
         helper.audit("CONTRACT_DELETED", "CONTRACT", id, ipAddress);
     }
@@ -361,11 +391,39 @@ public class ClientManagementServiceImpl implements ClientManagementService {
     }
 
     private ClientDto buildFullClientDto(Organization org) {
-        Long id = org.getId();
-        List<ClientContact> contacts = clientContactRepository.findByOrganizationIdOrderByPrimaryDescCreatedAtDesc(id);
-        List<Contract> contracts = contractRepository.findByOrganizationIdOrderByCreatedAtDesc(id);
-        List<Quotation> quotations = quotationRepository.findByOrganizationIdAndDeletedAtIsNullOrderByUpdatedAtDesc(id);
-        return salesMapper.toClientDto(org, contacts, contracts, quotations);
+        ClientFinancialContext ctx = loadClientFinancialContext(org.getId());
+        return salesMapper.toClientDto(
+                org,
+                ctx.contacts(),
+                ctx.contracts(),
+                ctx.quotations(),
+                ctx.projects(),
+                ctx.projectSummaries(),
+                ctx.invoices(),
+                ctx.payments()
+        );
+    }
+
+    private ClientFinancialContext loadClientFinancialContext(Long orgId) {
+        List<ClientContact> contacts = clientContactRepository.findByOrganizationIdOrderByPrimaryDescCreatedAtDesc(orgId);
+        List<Contract> contracts = contractRepository.findByOrganizationIdOrderByCreatedAtDesc(orgId);
+        List<Quotation> quotations = quotationRepository.findByOrganizationIdAndDeletedAtIsNullOrderByUpdatedAtDesc(orgId);
+        List<Project> projects = projectRepository.findByOrganizationIdAndDeletedAtIsNullOrderByUpdatedAtDesc(orgId);
+        Map<Long, ProjectPaymentSummary> projectSummaries = projectPaymentSummaryHelper.summarizeByProjects(projects);
+        List<Invoice> invoices = invoiceRepository.findByOrganizationIdOrderByIssueDateDescIdDesc(orgId);
+        List<Payment> payments = paymentRepository.findByOrganizationIdOrderByPaidAtAscIdAsc(orgId);
+        return new ClientFinancialContext(contacts, contracts, quotations, projects, projectSummaries, invoices, payments);
+    }
+
+    private record ClientFinancialContext(
+            List<ClientContact> contacts,
+            List<Contract> contracts,
+            List<Quotation> quotations,
+            List<Project> projects,
+            Map<Long, ProjectPaymentSummary> projectSummaries,
+            List<Invoice> invoices,
+            List<Payment> payments
+    ) {
     }
 
     private void applyClientFields(Organization org, ClientUpsertRequest request) {

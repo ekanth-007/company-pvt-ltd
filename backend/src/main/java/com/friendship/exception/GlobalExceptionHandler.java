@@ -16,8 +16,10 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 @Slf4j
@@ -70,15 +72,27 @@ public class GlobalExceptionHandler {
                 .body(ApiErrorResponse.of("SESSION_EXPIRED", ex.getMessage(), request.getRequestURI()));
     }
 
+    @ExceptionHandler(LateLoginDeniedException.class)
+    public ResponseEntity<ApiErrorResponse> handleLateLoginDenied(
+            LateLoginDeniedException ex,
+            HttpServletRequest request
+    ) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(ApiErrorResponse.of(ex.getCode(), ex.getMessage(), request.getRequestURI()));
+    }
+
     @ExceptionHandler({ForbiddenException.class, AccessDeniedException.class})
     public ResponseEntity<ApiErrorResponse> handleForbidden(
             RuntimeException ex,
             HttpServletRequest request
     ) {
+        String message = ex instanceof ForbiddenException && ex.getMessage() != null && !ex.getMessage().isBlank()
+                ? ex.getMessage()
+                : "You do not have permission to perform this action.";
         return ResponseEntity.status(HttpStatus.FORBIDDEN)
                 .body(ApiErrorResponse.of(
                         "FORBIDDEN",
-                        "You do not have permission to perform this action.",
+                        message,
                         request.getRequestURI()
                 ));
     }
@@ -127,6 +141,50 @@ public class GlobalExceptionHandler {
                 .body(ApiErrorResponse.validation(
                         "VALIDATION_ERROR",
                         "Request constraints failed validation.",
+                        fieldErrors,
+                        request.getRequestURI()
+                ));
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiErrorResponse> handleTypeMismatch(
+            MethodArgumentTypeMismatchException ex,
+            HttpServletRequest request
+    ) {
+        String paramName = ex.getName() != null ? ex.getName() : "parameter";
+        String expectedType = ex.getRequiredType() != null
+                ? ex.getRequiredType().getSimpleName()
+                : "valid value";
+        String message = String.format(
+                "Invalid value '%s' for parameter '%s'. Expected a valid %s.",
+                ex.getValue(),
+                paramName,
+                expectedType
+        );
+        Map<String, String> fieldErrors = new LinkedHashMap<>();
+        fieldErrors.put(paramName, message);
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(ApiErrorResponse.validation(
+                        "INVALID_PARAMETER",
+                        message,
+                        fieldErrors,
+                        request.getRequestURI()
+                ));
+    }
+
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<ApiErrorResponse> handleMissingParam(
+            MissingServletRequestParameterException ex,
+            HttpServletRequest request
+    ) {
+        String paramName = ex.getParameterName();
+        String message = String.format("Required parameter '%s' is missing.", paramName);
+        Map<String, String> fieldErrors = new LinkedHashMap<>();
+        fieldErrors.put(paramName, message);
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(ApiErrorResponse.validation(
+                        "MISSING_PARAMETER",
+                        message,
                         fieldErrors,
                         request.getRequestURI()
                 ));

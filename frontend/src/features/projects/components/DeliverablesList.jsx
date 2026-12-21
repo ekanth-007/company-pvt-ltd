@@ -27,6 +27,7 @@ import {
   SelectValue,
 } from '@/components/ui/Select';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { openAuthenticatedDownload } from '@/services/api/download';
 import { Textarea } from '@/components/ui/Textarea';
 import {
   DOCUMENT_CATEGORIES,
@@ -153,6 +154,7 @@ export function DeliverablesList({
   const [previewDoc, setPreviewDoc] = React.useState(null);
   const [downloadingId, setDownloadingId] = React.useState(null);
 
+  const [selectedFile, setSelectedFile] = React.useState(null);
   const registerMutation = useRegisterDocumentMetadataMutation();
 
   const partitioned = React.useMemo(() => {
@@ -168,6 +170,7 @@ export function DeliverablesList({
     handleSubmit,
     reset,
     setError,
+    setValue,
     formState: { errors },
   } = useForm({
     resolver: zodResolver(documentMetadataSchema),
@@ -188,6 +191,7 @@ export function DeliverablesList({
 
   React.useEffect(() => {
     if (uploadOpen) {
+      setSelectedFile(null);
       reset({
         title: '',
         fileName: '',
@@ -206,15 +210,31 @@ export function DeliverablesList({
 
   const handleRegister = async (values) => {
     try {
-      await registerMutation.mutateAsync({
-        ...values,
-        projectId: values.projectId || projectId || '',
-      });
+      const targetProjectId = values.projectId || projectId || '';
+      if (selectedFile) {
+        const fd = new FormData();
+        fd.append('file', selectedFile);
+        if (targetProjectId) fd.append('projectId', String(targetProjectId));
+        if (values.milestoneId) fd.append('milestoneId', String(values.milestoneId));
+        if (values.title) fd.append('title', values.title.trim());
+        if (values.category) fd.append('category', values.category);
+        if (values.version) fd.append('version', values.version);
+        if (values.visibilityScope) fd.append('visibilityScope', values.visibilityScope);
+        if (values.description) fd.append('description', values.description);
+        if (values.internalNotes) fd.append('internalNotes', values.internalNotes);
+        await registerMutation.mutateAsync(fd);
+      } else {
+        await registerMutation.mutateAsync({
+          ...values,
+          projectId: targetProjectId,
+        });
+      }
       toast({
-        title: 'Document metadata registered',
+        title: selectedFile ? 'Deliverable file uploaded' : 'Document metadata registered',
         description: `${values.title} added under ${getVisibilityScopeMeta(values.visibilityScope).label} scope.`,
         variant: 'success',
       });
+      setSelectedFile(null);
       setUploadOpen(false);
     } catch (err) {
       if (err?.fieldErrors && typeof err.fieldErrors === 'object') {
@@ -234,8 +254,8 @@ export function DeliverablesList({
     setDownloadingId(doc.id);
     try {
       const result = await requestDocumentDownload(doc);
-      if (result.url && typeof window !== 'undefined') {
-        window.open(result.url, '_blank', 'noopener,noreferrer');
+      if (result.url) {
+        await openAuthenticatedDownload(result.url, result.fileName);
       }
       toast({
         title: 'Document download ready',
@@ -394,6 +414,22 @@ export function DeliverablesList({
           </DialogHeader>
 
           <form noValidate onSubmit={handleSubmit(handleRegister)} className="space-y-4">
+            <FormField id="doc-upload-file" label="Upload File (Optional — leave empty for metadata-only)">
+              <Input
+                id="doc-upload-file"
+                type="file"
+                disabled={registerMutation.isPending}
+                onChange={(e) => {
+                  const file = e.target.files?.[0] || null;
+                  setSelectedFile(file);
+                  if (file) {
+                    setValue('fileName', file.name, { shouldValidate: true });
+                    setValue('mimeType', file.type || 'application/octet-stream');
+                  }
+                }}
+              />
+            </FormField>
+
             <div className="grid gap-3 sm:grid-cols-2">
               <FormField
                 id="doc-title"

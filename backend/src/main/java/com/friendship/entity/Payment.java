@@ -9,6 +9,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import java.math.BigDecimal;
 import java.time.Instant;
 import lombok.Getter;
@@ -35,6 +36,10 @@ public class Payment extends BaseAuditEntity {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "invoice_id")
     private Invoice invoice;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "project_id")
+    private Project project;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "organization_id", nullable = false)
@@ -90,4 +95,14 @@ public class Payment extends BaseAuditEntity {
 
     @Column(columnDefinition = "TEXT")
     private String notes;
+
+    @Column(name = "idempotency_key", unique = true, length = 120)
+    private String idempotencyKey;
+
+    @Column(name = "client_reference_key", unique = true, length = 180)
+    private String clientReferenceKey;
+
+    @Version
+    @Column(nullable = false)
+    private long version = 0L;
 }

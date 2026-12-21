@@ -130,6 +130,13 @@ function normalizeTask(raw) {
     blockedReason: String(raw.blockedReason || ''),
     isBlocked: typeof raw.isBlocked === 'boolean' ? raw.isBlocked : status === 'BLOCKED',
     isOverdue: typeof raw.isOverdue === 'boolean' ? raw.isOverdue : undefined,
+    progressPercent: Number.isFinite(Number(raw.progressPercent)) ? Number(raw.progressPercent) : 0,
+    reviewFeedback: raw.reviewFeedback || '',
+    submittedAt: raw.submittedAt || null,
+    reviewedAt: raw.reviewedAt || null,
+    reviewerName: raw.reviewerName || '',
+    reviews: Array.isArray(raw.reviews) ? raw.reviews : [],
+    attachments: Array.isArray(raw.attachments) ? raw.attachments : [],
     comments,
     activityHistory,
     createdAt: raw.createdAt || null,
@@ -381,6 +388,52 @@ export async function addTaskComment({ id, body, visibility = 'INTERNAL_ONLY' })
     comment: data.comment ? normalizeComment(data.comment) : null,
     mode: 'api',
   };
+}
+
+export async function listReviewQueue(params = {}) {
+  const { endpoint } = getTasksServiceConfig();
+  if (!endpoint) {
+    throw createPendingContractError('Loading task review queue');
+  }
+  const response = await http.get(`${endpoint}/review-queue`, { params });
+  const data = response?.data || {};
+  const rawList = Array.isArray(data.items) ? data.items : [];
+  return {
+    items: rawList.map(normalizeTask).filter(Boolean),
+    pagination: data.pagination || { page: 1, pageSize: 20, totalItems: rawList.length, totalPages: 1 },
+    summary: data.summary || { reviewCount: rawList.length },
+  };
+}
+
+export async function reviewTask({ id, decision, feedback = '' }) {
+  const { endpoint } = getTasksServiceConfig();
+  if (!endpoint) {
+    throw createPendingContractError('Reviewing task');
+  }
+  const response = await http.post(`${endpoint}/${encodeURIComponent(String(id))}/review`, {
+    decision,
+    feedback: String(feedback || '').trim() || undefined,
+  });
+  const data = response?.data || {};
+  const candidate = data.item || data.data || data;
+  return {
+    item: normalizeTask(candidate),
+    capabilities: normalizeCapabilities(data.capabilities ?? candidate.capabilities, false),
+  };
+}
+
+export async function uploadTaskAttachment({ id, file, attachmentType = 'WORK_SUBMISSION' }) {
+  const { endpoint } = getTasksServiceConfig();
+  if (!endpoint) {
+    throw createPendingContractError('Uploading task attachment');
+  }
+  const formData = new FormData();
+  formData.append('file', file);
+  if (attachmentType) formData.append('attachmentType', attachmentType);
+  const response = await http.post(`${endpoint}/${encodeURIComponent(String(id))}/attachments`, formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+  return response?.data;
 }
 
 export async function deleteTask(id) {

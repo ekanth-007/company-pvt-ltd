@@ -196,6 +196,10 @@ export const PAYMENT_METHOD_OPTIONS = Object.freeze([
 ]);
 
 export const clientPaymentSubmissionSchema = z.object({
+  projectId: z
+    .union([z.coerce.number().int().positive(), z.literal(''), z.null(), z.undefined()])
+    .optional()
+    .transform((v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined)),
   amount: z.coerce
     .number({ invalid_type_error: 'Enter a valid payment amount' })
     .positive('Payment amount must be greater than zero'),

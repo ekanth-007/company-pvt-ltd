@@ -471,6 +471,112 @@ describe('Phase 10 Settings, Users, Roles & Admin Profile', () => {
         'Friendship — Building Strong Connections'
       );
     });
+
+    it('saves bank/UPI payment details, saves general CMS copy without overwriting plan prices, and shows read-only notice when canEdit is false', async () => {
+      clearSettingsEnvs();
+      vi.stubEnv('VITE_ORG_SETTINGS_ENDPOINT', '/api/admin/settings/organization');
+      vi.stubEnv('VITE_NOTIFICATION_SETTINGS_ENDPOINT', '/api/admin/settings/notifications');
+      vi.stubEnv('VITE_CMS_SETTINGS_ENDPOINT', '/api/admin/settings/cms');
+      const user = userEvent.setup();
+
+      let orgItem = {
+        companyName: 'Friendship',
+        legalName: 'Friendship Pvt. Ltd.',
+        supportEmail: 'support@friendship.example',
+        defaultTimezone: 'Asia/Kolkata',
+        defaultCurrency: 'INR',
+        paymentBeneficiaryName: '',
+        paymentBankName: '',
+        paymentAccountNumber: '',
+        paymentIfscCode: '',
+        paymentUpiId: '',
+        paymentInstructions: '',
+      };
+      let cmsItem = {
+        siteTitle: 'Friendship — Partner Portal',
+        metaDescription: 'Consulting platform',
+        announcementBannerEnabled: false,
+        announcementBannerText: '',
+        maintenanceMode: false,
+        basicPlanPrice: '₹3,999',
+        standardPlanPrice: '₹6,999',
+        premiumPlanPrice: '₹15,999',
+        enterprisePlanPrice: '₹29,999+',
+      };
+
+      vi.spyOn(http, 'get').mockImplementation(async (url) => {
+        if (url === '/api/admin/settings/organization') {
+          return { data: { item: { ...orgItem }, capabilities: { canEdit: true } } };
+        }
+        if (url === '/api/admin/settings/notifications') {
+          return {
+            data: {
+              item: { digestFrequency: 'DAILY', escalationEmail: '' },
+              capabilities: { canEdit: false },
+            },
+          };
+        }
+        if (url === '/api/admin/settings/cms') {
+          return {
+            data: {
+              item: { ...cmsItem },
+              capabilities: { hasCmsApi: true, canEditCms: true },
+            },
+          };
+        }
+        throw new Error(`Unexpected GET ${url}`);
+      });
+
+      const putSpy = vi.spyOn(http, 'put').mockImplementation(async (url, payload) => {
+        if (url === '/api/admin/settings/organization') {
+          orgItem = { ...orgItem, ...payload };
+          return { data: { item: { ...orgItem } } };
+        }
+        if (url === '/api/admin/settings/cms') {
+          cmsItem = { ...cmsItem, ...payload };
+          return { data: { item: { ...cmsItem } } };
+        }
+        throw new Error(`Unexpected PUT ${url}`);
+      });
+
+      renderSettingsRoutes(['/admin/settings']);
+
+      await user.type(await screen.findByLabelText(/Account Beneficiary Name/i), 'Friendship Corp');
+      await user.type(screen.getByLabelText(/UPI ID/i), 'friendship@hdfcbank');
+      await user.click(screen.getByRole('button', { name: /Save Organization Settings/i }));
+
+      expect(await screen.findByText('Organization settings saved')).toBeInTheDocument();
+      expect(putSpy).toHaveBeenCalledWith(
+        '/api/admin/settings/organization',
+        expect.objectContaining({
+          paymentBeneficiaryName: 'Friendship Corp',
+          paymentUpiId: 'friendship@hdfcbank',
+        })
+      );
+
+      // Notification tab shows read-only notice when canEdit is false
+      await user.click(screen.getByRole('tab', { name: /Notification Settings/i }));
+      expect(await screen.findByText(/Read-only access/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Save Notification Settings/i })).toBeDisabled();
+
+      // CMS general copy save omits basicPlanPrice..enterprisePlanPrice
+      await user.click(screen.getByRole('tab', { name: /Public Website Content/i }));
+      const siteTitleInput = await screen.findByLabelText(/Public Site Title/i);
+      await user.clear(siteTitleInput);
+      await user.type(siteTitleInput, 'Friendship Platform');
+      await user.click(screen.getByRole('button', { name: /Save Website Content Settings/i }));
+
+      expect(await screen.findByText('Website content settings saved')).toBeInTheDocument();
+      const cmsPutCall = putSpy.mock.calls.find(([url]) => url === '/api/admin/settings/cms');
+      expect(cmsPutCall?.[1]).toEqual({
+        siteTitle: 'Friendship Platform',
+        metaDescription: 'Consulting platform',
+        announcementBannerEnabled: false,
+        announcementBannerText: '',
+        maintenanceMode: false,
+      });
+      expect(cmsPutCall?.[1]).not.toHaveProperty('basicPlanPrice');
+    });
   });
 
   describe('AdminProfilePage — profile, authority summary, preferences, and server validation', () => {

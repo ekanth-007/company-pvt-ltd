@@ -128,7 +128,7 @@ export function ItConsultingPage() {
               {IT_CONSULTING_CONTENT.whenToEngage.map((scenario, index) => (
                 <div
                   key={scenario}
-                  className="bp-reveal flex items-start gap-3 border border-[color:var(--bp-rule-dark)] bg-[color:var(--bp-whiteprint)] p-4"
+                  className="home-blueprint__matrix-cell bp-reveal flex items-start gap-3 border border-[color:var(--bp-rule-dark)] bg-[color:var(--bp-whiteprint)] p-4"
                 >
                   <span className="home-blueprint__num inline-flex h-7 w-7 shrink-0 items-center justify-center border border-[color:var(--bp-rule-dark-strong)] bg-[color:var(--bp-paper)] text-xs text-[color:var(--bp-ink-light)]">
                     {String(index + 1).padStart(2, '0')}

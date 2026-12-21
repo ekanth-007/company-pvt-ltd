@@ -40,6 +40,7 @@ import com.friendship.enums.ApprovalStatus;
 import com.friendship.enums.PaymentStatus;
 import com.friendship.enums.SupportStatus;
 import com.friendship.enums.VisibilityScope;
+import com.friendship.service.impl.ProjectPaymentSummaryHelper.ProjectPaymentSummary;
 import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.Collections;
@@ -106,7 +107,8 @@ public class PortalAndSupportMapper {
             String currentMilestoneTitle,
             int milestonesCount,
             int completedMilestonesCount,
-            int deliverablesCount
+            int deliverablesCount,
+            ProjectPaymentSummary paymentSummary
     ) {
         User owner = project.getOwner();
         ClientDeliveryLeadDto lead = owner != null
@@ -134,7 +136,13 @@ public class PortalAndSupportMapper {
                 lead,
                 milestonesCount,
                 completedMilestonesCount,
-                deliverablesCount
+                deliverablesCount,
+                project.getBudgetAmount(),
+                project.getCurrency(),
+                paymentSummary != null ? paymentSummary.advancePaidAmount() : null,
+                paymentSummary != null ? paymentSummary.paidAmount() : null,
+                paymentSummary != null ? paymentSummary.remainingAmount() : null,
+                paymentSummary != null ? paymentSummary.pendingVerificationAmount() : null
         );
     }
 
@@ -229,7 +237,7 @@ public class PortalAndSupportMapper {
                 contract.getFileName() != null ? contract.getFileName() : contract.getContractNumber() + ".pdf",
                 "application/pdf",
                 "",
-                hasFile ? "/api/contracts/" + contract.getId() + "/download" : null,
+                hasFile ? "/api/client/contracts/" + contract.getId() + "/download" : null,
                 contract.getTitle()
         );
         return new ClientContractViewDto(

@@ -32,15 +32,22 @@ export const projectSchema = z
   .object({
     name: nonEmptyString('Project name', 2, 160),
     code: optionalTrimmedString('Project code', 40),
+    organizationId: z.string().trim().optional().or(z.literal('')),
     clientName: nonEmptyString('Client name', 2, 150),
     clientId: optionalTrimmedString('Client ID', 80),
     status: z.enum(PROJECT_STATUSES).default('PLANNING'),
+    ownerId: z.string().trim().optional().or(z.literal('')),
     ownerName: nonEmptyString('Project owner', 2, 120),
     startDate: optionalDateString,
     targetEndDate: optionalDateString,
     summary: optionalTrimmedString('Client-visible project summary', 1500),
     internalNotes: optionalTrimmedString('Internal staff notes', 1500),
     teamMembersText: optionalTrimmedString('Team members', 500),
+    budgetAmount: z
+      .union([z.number(), z.string(), z.null(), z.undefined()])
+      .optional(),
+    currency: optionalTrimmedString('Currency', 10),
+    requirementsText: optionalTrimmedString('Project requirements', 8000),
   })
   .refine(
     (values) => {

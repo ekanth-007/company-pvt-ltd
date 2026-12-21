@@ -10,6 +10,7 @@ import com.friendship.dto.response.AnalyticsResponses.ReportSeriesDto;
 import com.friendship.dto.response.AnalyticsResponses.SourcePeriodDto;
 import com.friendship.entity.AuditLog;
 import com.friendship.entity.Enquiry;
+import com.friendship.entity.Expense;
 import com.friendship.entity.Invoice;
 import com.friendship.entity.Lead;
 import com.friendship.entity.Milestone;
@@ -24,23 +25,30 @@ import com.friendship.enums.MilestoneStatus;
 import com.friendship.enums.OpportunityStage;
 import com.friendship.enums.PaymentStatus;
 import com.friendship.enums.PriorityLevel;
+import com.friendship.enums.ProjectRequestStatus;
 import com.friendship.enums.ProjectStatus;
 import com.friendship.enums.QuotationStatus;
 import com.friendship.enums.ReportDomain;
+import com.friendship.enums.RoleCode;
 import com.friendship.enums.SupportStatus;
 import com.friendship.enums.TaskStatus;
+import com.friendship.enums.UserStatus;
 import com.friendship.exception.BusinessRuleException;
 import com.friendship.exception.ForbiddenException;
 import com.friendship.repository.AuditLogRepository;
 import com.friendship.repository.EnquiryRepository;
+import com.friendship.repository.ExpenseRepository;
 import com.friendship.repository.InvoiceRepository;
 import com.friendship.repository.LeadRepository;
 import com.friendship.repository.MilestoneRepository;
 import com.friendship.repository.OpportunityRepository;
+import com.friendship.repository.OrganizationRepository;
 import com.friendship.repository.ProjectRepository;
+import com.friendship.repository.ProjectRequestRepository;
 import com.friendship.repository.QuotationRepository;
 import com.friendship.repository.SupportTicketRepository;
 import com.friendship.repository.TaskRepository;
+import com.friendship.repository.UserRepository;
 import com.friendship.security.SecurityUtils;
 import com.friendship.service.AnalyticsAndReportsService;
 import java.math.BigDecimal;
@@ -78,6 +86,10 @@ public class AnalyticsAndReportsServiceImpl implements AnalyticsAndReportsServic
     private final SupportTicketRepository supportTicketRepository;
     private final InvoiceRepository invoiceRepository;
     private final AuditLogRepository auditLogRepository;
+    private final UserRepository userRepository;
+    private final OrganizationRepository organizationRepository;
+    private final ProjectRequestRepository projectRequestRepository;
+    private final ExpenseRepository expenseRepository;
 
     @Override
     @Transactional(readOnly = true)
@@ -94,12 +106,29 @@ public class AnalyticsAndReportsServiceImpl implements AnalyticsAndReportsServic
         List<Opportunity> openOpps = opportunityRepository.findAll().stream()
                 .filter(o -> o.getStage() != OpportunityStage.WON && o.getStage() != OpportunityStage.LOST)
                 .toList();
-        List<Project> activeProjects = projectRepository.findAll().stream()
-                .filter(p -> p.getDeletedAt() == null
-                        && (p.getStatus() == ProjectStatus.ACTIVE || p.getStatus() == ProjectStatus.PLANNING))
+        boolean scopedProjectRole = SecurityUtils.isProjectScopedStaffRole();
+        Long currentUserId = SecurityUtils.requireCurrentUser().getId();
+        List<Project> allNonDeletedProjects = scopedProjectRole
+                ? projectRepository.findAssignedToUser(currentUserId)
+                : projectRepository.findAll().stream().filter(p -> p.getDeletedAt() == null).toList();
+        List<Project> activeProjects = allNonDeletedProjects.stream()
+                .filter(p -> p.getStatus() == ProjectStatus.ACTIVE || p.getStatus() == ProjectStatus.PLANNING)
                 .toList();
+        long completedProjectsCount = allNonDeletedProjects.stream()
+                .filter(p -> p.getStatus() == ProjectStatus.COMPLETED)
+                .count();
         List<SupportTicket> openTickets = supportTicketRepository.findAll().stream()
                 .filter(t -> t.getStatus() != SupportStatus.RESOLVED && t.getStatus() != SupportStatus.CLOSED)
+                .toList();
+
+        java.util.Set<Long> accessibleProjectIds = allNonDeletedProjects.stream()
+                .map(Project::getId)
+                .collect(java.util.stream.Collectors.toSet());
+        List<Task> allScopedTasks = taskRepository.findAll().stream()
+                .filter(t -> t.getDeletedAt() == null)
+                .filter(t -> !scopedProjectRole
+                        || (t.getProject() != null && accessibleProjectIds.contains(t.getProject().getId()))
+                        || (t.getAssignee() != null && t.getAssignee().getId().equals(currentUserId)))
                 .toList();
 
         boolean wildcard = SecurityUtils.hasAuthority("*");
@@ -149,7 +178,9 @@ public class AnalyticsAndReportsServiceImpl implements AnalyticsAndReportsServic
         }
 
         if (wildcard || SecurityUtils.hasAuthority("projects:read")) {
-            long inReview = activeProjects.stream().filter(p -> p.getStatus() == ProjectStatus.ON_HOLD).count();
+            long inReview = allNonDeletedProjects.stream()
+                    .filter(p -> p.getStatus() == ProjectStatus.ON_HOLD)
+                    .count();
             kpis.put("activeProjects", new DashboardKpiEntry(
                     "Active Projects",
                     activeProjects.size(),
@@ -159,6 +190,182 @@ public class AnalyticsAndReportsServiceImpl implements AnalyticsAndReportsServic
                     "Live delivery portfolio",
                     "neutral",
                     "/admin/projects"
+            ));
+            kpis.put("totalProjects", new DashboardKpiEntry(
+                    "Total Projects",
+                    allNonDeletedProjects.size(),
+                    String.valueOf(allNonDeletedProjects.size()),
+                    null,
+                    completedProjectsCount + " completed",
+                    "Delivery workspace",
+                    "up",
+                    "/admin/projects"
+            ));
+            kpis.put("completedProjects", new DashboardKpiEntry(
+                    "Completed Projects",
+                    completedProjectsCount,
+                    String.valueOf(completedProjectsCount),
+                    null,
+                    allNonDeletedProjects.size() + " total projects",
+                    "Delivered portfolio",
+                    "up",
+                    "/admin/projects"
+            ));
+        }
+
+        if (wildcard || SecurityUtils.hasAuthority("projects:write") || SecurityUtils.hasAuthority("project_requests:read")) {
+            long pendingRequests = projectRequestRepository.countByStatus(ProjectRequestStatus.PENDING);
+            kpis.put("pendingProjectRequests", new DashboardKpiEntry(
+                    "Pending Project Requests",
+                    pendingRequests,
+                    String.valueOf(pendingRequests),
+                    null,
+                    "Awaiting admin approval",
+                    "Client intake queue",
+                    pendingRequests > 0 ? "up" : "neutral",
+                    "/admin/project-requests"
+            ));
+        }
+
+        if (wildcard || SecurityUtils.hasAuthority("tasks:read")) {
+            LocalDate today = LocalDate.now();
+            long pendingTasks = allScopedTasks.stream().filter(t -> t.getStatus() == TaskStatus.TODO).count();
+            long inProgressTasks = allScopedTasks.stream().filter(t -> t.getStatus() == TaskStatus.IN_PROGRESS).count();
+            long underReviewTasks = allScopedTasks.stream().filter(t -> t.getStatus().isReviewState() || t.getStatus() == TaskStatus.TESTING).count();
+            long completedTasks = allScopedTasks.stream().filter(t -> t.getStatus().isCompleted()).count();
+            long blockedTasks = allScopedTasks.stream().filter(t -> t.getStatus() == TaskStatus.BLOCKED).count();
+            long overdueTasks = allScopedTasks.stream()
+                    .filter(t -> !t.getStatus().isCompleted() && t.getDueDate() != null && t.getDueDate().isBefore(today))
+                    .count();
+
+            kpis.put("totalTasks", new DashboardKpiEntry(
+                    "Total Tasks",
+                    allScopedTasks.size(),
+                    String.valueOf(allScopedTasks.size()),
+                    null,
+                    inProgressTasks + " in progress, " + underReviewTasks + " under review",
+                    "Task board",
+                    "neutral",
+                    "/admin/tasks"
+            ));
+            kpis.put("pendingTasks", new DashboardKpiEntry(
+                    "Pending Tasks",
+                    pendingTasks,
+                    String.valueOf(pendingTasks),
+                    null,
+                    blockedTasks + " blocked, " + overdueTasks + " overdue",
+                    "Open backlog",
+                    overdueTasks > 0 ? "down" : "neutral",
+                    "/admin/tasks"
+            ));
+            kpis.put("completedTasks", new DashboardKpiEntry(
+                    "Completed Tasks",
+                    completedTasks,
+                    String.valueOf(completedTasks),
+                    null,
+                    allScopedTasks.size() + " tracked tasks",
+                    "Execution velocity",
+                    "up",
+                    "/admin/tasks"
+            ));
+            kpis.put("tasksUnderReview", new DashboardKpiEntry(
+                    "Tasks Under Review",
+                    underReviewTasks,
+                    String.valueOf(underReviewTasks),
+                    null,
+                    "Awaiting manager review",
+                    "Review queue",
+                    underReviewTasks > 0 ? "up" : "neutral",
+                    "/admin/tasks"
+            ));
+            kpis.put("overdueTasks", new DashboardKpiEntry(
+                    "Overdue & Blocked Tasks",
+                    overdueTasks,
+                    String.valueOf(overdueTasks),
+                    null,
+                    blockedTasks + " blocked",
+                    "Attention needed",
+                    overdueTasks > 0 || blockedTasks > 0 ? "down" : "neutral",
+                    "/admin/tasks"
+            ));
+        }
+
+        if (wildcard || SecurityUtils.hasAuthority("users:read") || SecurityUtils.hasAuthority("team:read")) {
+            long totalUsers = userRepository.countByDeletedAtIsNull();
+            long activeEmployees = userRepository.countActiveUsersByRole(RoleCode.EMPLOYEE)
+                    + userRepository.countActiveUsersByRole(RoleCode.PROJECT_MANAGER)
+                    + userRepository.countActiveUsersByRole(RoleCode.DEVELOPER);
+            kpis.put("totalEmployees", new DashboardKpiEntry(
+                    "Active Staff & Employees",
+                    activeEmployees,
+                    String.valueOf(activeEmployees),
+                    null,
+                    totalUsers + " total platform accounts",
+                    "Workforce directory",
+                    "up",
+                    "/admin/team"
+            ));
+        }
+
+        if (wildcard || SecurityUtils.hasAuthority("clients:read")) {
+            long totalClients = organizationRepository.countByDeletedAtIsNull();
+            kpis.put("totalClients", new DashboardKpiEntry(
+                    "Total Clients",
+                    totalClients,
+                    String.valueOf(totalClients),
+                    null,
+                    "Active client organizations",
+                    "Client accounts",
+                    "up",
+                    "/admin/clients"
+            ));
+        }
+
+        if (wildcard || SecurityUtils.hasAuthority("billing:read")) {
+            List<Invoice> invoices = invoiceRepository.findAll();
+            BigDecimal totalRevenue = invoices.stream()
+                    .map(i -> i.getPaidAmount() != null ? i.getPaidAmount() : BigDecimal.ZERO)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add)
+                    .setScale(0, RoundingMode.HALF_UP);
+            BigDecimal pendingPayments = invoices.stream()
+                    .filter(i -> i.getPaymentStatus() != PaymentStatus.PAID && i.getPaymentStatus() != PaymentStatus.CANCELLED)
+                    .map(i -> i.getBalanceDue() != null ? i.getBalanceDue() : BigDecimal.ZERO)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add)
+                    .setScale(0, RoundingMode.HALF_UP);
+            BigDecimal totalExpenses = expenseRepository.findAll().stream()
+                    .map(e -> e.getAmount() != null ? e.getAmount() : BigDecimal.ZERO)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add)
+                    .setScale(0, RoundingMode.HALF_UP);
+
+            kpis.put("totalRevenue", new DashboardKpiEntry(
+                    "Total Revenue",
+                    totalRevenue,
+                    formatCurrency("INR", totalRevenue),
+                    "INR",
+                    "Collected across invoices",
+                    "Realized billing",
+                    "up",
+                    "/admin/finance"
+            ));
+            kpis.put("pendingPayments", new DashboardKpiEntry(
+                    "Pending Payments",
+                    pendingPayments,
+                    formatCurrency("INR", pendingPayments),
+                    "INR",
+                    "Outstanding invoice balance",
+                    "Receivables",
+                    pendingPayments.signum() > 0 ? "down" : "neutral",
+                    "/admin/finance/invoices"
+            ));
+            kpis.put("totalExpenses", new DashboardKpiEntry(
+                    "Total Expenses",
+                    totalExpenses,
+                    formatCurrency("INR", totalExpenses),
+                    "INR",
+                    "Recorded project & ops costs",
+                    "Expense ledger",
+                    "neutral",
+                    "/admin/finance/expenses"
             ));
         }
 
@@ -427,9 +634,9 @@ public class AnalyticsAndReportsServiceImpl implements AnalyticsAndReportsServic
                 .filter(t -> t.getDeletedAt() == null)
                 .toList();
         LocalDate today = LocalDate.now();
-        long done = tasks.stream().filter(t -> t.getStatus() == TaskStatus.DONE).count();
+        long done = tasks.stream().filter(t -> t.getStatus().isCompleted()).count();
         long review = tasks.stream()
-                .filter(t -> t.getStatus() == TaskStatus.IN_REVIEW || t.getStatus() == TaskStatus.TESTING)
+                .filter(t -> t.getStatus().isReviewState() || t.getStatus() == TaskStatus.TESTING)
                 .count();
         long blocked = tasks.stream().filter(t -> t.getStatus() == TaskStatus.BLOCKED).count();
 
@@ -451,7 +658,7 @@ public class AnalyticsAndReportsServiceImpl implements AnalyticsAndReportsServic
                 window,
                 tasks.stream().filter(t -> inWindow(t.getCreatedAt(), window)).toList(),
                 Task::getCreatedAt,
-                t -> t.getStatus() == TaskStatus.DONE,
+                t -> t.getStatus().isCompleted(),
                 "tasks",
                 "completed"
         );
@@ -467,7 +674,7 @@ public class AnalyticsAndReportsServiceImpl implements AnalyticsAndReportsServic
             List<Task> group = tasks.stream().filter(t -> t.getStatus() == st).toList();
             if (!group.isEmpty()) {
                 long overdue = group.stream()
-                        .filter(t -> st != TaskStatus.DONE && t.getDueDate() != null && t.getDueDate().isBefore(today))
+                        .filter(t -> !st.isCompleted() && t.getDueDate() != null && t.getDueDate().isBefore(today))
                         .count();
                 rows.add(Map.of(
                         "id", st.name(),
@@ -714,8 +921,8 @@ public class AnalyticsAndReportsServiceImpl implements AnalyticsAndReportsServic
             case "OPPORTUNITY" -> "/admin/opportunities";
             case "PROJECT", "MILESTONE", "DELIVERABLE_APPROVAL" -> "/admin/projects";
             case "SUPPORT_TICKET" -> "/admin/support";
-            case "INVOICE", "PAYMENT" -> "/admin/billing";
-            case "USER" -> "/admin/settings/users";
+            case "INVOICE", "PAYMENT" -> "/admin/finance/invoices";
+            case "USER" -> "/admin/users";
             default -> "/admin";
         };
         return new DashboardActivityItem(

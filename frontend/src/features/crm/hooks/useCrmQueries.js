@@ -146,6 +146,7 @@ export function useConvertLeadMutation() {
         queryClient.invalidateQueries({ queryKey: CRM_QUERY_KEYS.organizations.all }),
         queryClient.invalidateQueries({ queryKey: CRM_QUERY_KEYS.activities.all }),
         queryClient.invalidateQueries({ queryKey: CRM_QUERY_KEYS.overview.all }),
+        queryClient.invalidateQueries({ queryKey: ['crm-opportunities'] }),
       ]);
     },
   });

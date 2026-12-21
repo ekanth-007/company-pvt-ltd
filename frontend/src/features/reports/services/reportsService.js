@@ -1,4 +1,8 @@
 import { http } from '@/services/api/http';
+import {
+  parseFilenameFromDisposition,
+  triggerBlobDownload,
+} from '@/services/api/download';
 
 export const API_CONTRACT_PENDING_CODE = 'API_CONTRACT_PENDING';
 
@@ -430,6 +434,7 @@ export async function exportAdminReport({
     throw createApiContractPendingError('Report Export', 'VITE_REPORTS_ENDPOINT');
   }
 
+  const fallbackName = `friendship-${normalizedDomain.toLowerCase()}-${normalizedRange}.${normalizedFormat.toLowerCase()}`;
   const response = await http.get(`${reportsEndpoint}/export`, {
     params: {
       domain: normalizedDomain,
@@ -438,13 +443,28 @@ export async function exportAdminReport({
       endDate: normalizedRange === 'custom' && endDate ? endDate : undefined,
       format: normalizedFormat,
     },
+    responseType: 'blob',
   });
-  const data = response?.data && typeof response.data === 'object' ? response.data : {};
+  const disposition =
+    response?.headers?.['content-disposition'] || response?.headers?.['Content-Disposition'];
+  const payload = response?.data;
+
+  if (payload instanceof Blob || typeof payload === 'string') {
+    const fileName = parseFilenameFromDisposition(disposition, fallbackName);
+    triggerBlobDownload(payload, fileName);
+    return {
+      fileName,
+      downloadUrl: null,
+      format: normalizedFormat,
+    };
+  }
+
+  const data = payload && typeof payload === 'object' ? payload : {};
   return {
     fileName:
       typeof data.fileName === 'string' && data.fileName.trim()
         ? data.fileName.trim()
-        : `friendship-${normalizedDomain.toLowerCase()}-${normalizedRange}.${normalizedFormat.toLowerCase()}`,
+        : fallbackName,
     downloadUrl: typeof data.downloadUrl === 'string' ? data.downloadUrl : null,
     format: normalizedFormat,
   };

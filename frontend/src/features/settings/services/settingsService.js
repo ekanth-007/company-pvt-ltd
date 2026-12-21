@@ -69,6 +69,7 @@ function normalizeUserRecord(raw, index = 0) {
   if (!raw || typeof raw !== 'object') return null;
   return {
     id: String(raw.id ?? `usr-${index + 1}`),
+    employeeCode: String(raw.employeeCode || ''),
     name: String(raw.name || raw.fullName || 'Unnamed User'),
     email: String(raw.email || ''),
     role: String(raw.role || ROLES.EMPLOYEE)
@@ -96,7 +97,8 @@ function extractListPayload(data, params = {}, defaultPageSize = DEFAULT_USERS_P
   const safePage = Math.max(1, Number(params.page) || 1);
   const safePageSize = Math.max(1, Number(params.pageSize) || defaultPageSize);
   const totalItems =
-    Number(safeData.total ?? safeData.totalElements ?? rawList.length) || rawList.length;
+    Number(safeData.totalItems ?? safeData.total ?? safeData.totalElements ?? rawList.length) ||
+    rawList.length;
   const resolvedPageSize =
     Number(safeData.pageSize ?? safeData.size ?? safePageSize) || safePageSize;
   const totalPages =
@@ -161,7 +163,11 @@ export async function createUser(payload) {
   }
 
   const parsed = userFormSchema.parse(payload);
-  const response = await http.post(config.usersEndpoint, parsed);
+  const requestBody = { ...parsed };
+  if (!requestBody.password) {
+    delete requestBody.password;
+  }
+  const response = await http.post(config.usersEndpoint, requestBody);
   const data = response?.data ?? {};
   return {
     item: normalizeUserRecord(data.item || data),
@@ -178,9 +184,13 @@ export async function updateUser(userId, payload) {
   }
 
   const parsed = userFormSchema.parse(payload);
+  const requestBody = { ...parsed };
+  if (!requestBody.password) {
+    delete requestBody.password;
+  }
   const response = await http.patch(
     `${config.usersEndpoint}/${encodeURIComponent(userId)}`,
-    parsed
+    requestBody
   );
   const data = response?.data ?? {};
   return {

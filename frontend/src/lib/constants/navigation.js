@@ -1,27 +1,39 @@
 import {
+  ArrowUpDown,
   BarChart3,
   Bell,
+  BookOpen,
   Briefcase,
   Building2,
   CalendarCheck,
   CalendarClock,
+  Clock,
   CheckSquare,
   ClipboardCheck,
+  Coins,
   FileCheck2,
+  FileSpreadsheet,
   FileText,
   FolderKanban,
+  History,
   Inbox,
+  IndianRupee,
+  Landmark,
   LayoutDashboard,
   LifeBuoy,
+  PiggyBank,
   Receipt,
+  Server,
   Settings,
   ShieldCheck,
   Target,
+  TrendingUp,
   UserCheck,
   UserCircle2,
   Users,
+  Wallet,
 } from 'lucide-react';
-import { PORTALS, ROLES } from '@/lib/constants/roles';
+import { PORTALS, ROLE_LABELS, ROLES } from '@/lib/constants/roles';
 
 /**
  * Role-aware & permission-aware navigation definitions for Friendship portals.
@@ -47,6 +59,23 @@ export const ADMIN_NAV_ITEMS = Object.freeze([
       ROLES.DEVELOPER,
     ],
     requiredPermissions: [],
+  },
+  {
+    id: 'admin-pm-worklogs',
+    to: '/admin/pm/worklogs',
+    label: 'PM Worklogs',
+    icon: Clock,
+    category: 'Delivery',
+    description: 'Project time tracking / worklog entries with manager approval workflow.',
+    apiStatus: 'Phase 2 PM module API connected',
+    allowedRoles: [
+      ROLES.SUPER_ADMIN,
+      ROLES.ADMIN,
+      ROLES.SALES_MANAGER,
+      ROLES.PROJECT_MANAGER,
+      ROLES.DEVELOPER,
+    ],
+    requiredPermissions: ['projects:read'],
   },
   {
     id: 'admin-crm',
@@ -115,6 +144,17 @@ export const ADMIN_NAV_ITEMS = Object.freeze([
     requiredPermissions: ['projects:read'],
   },
   {
+    id: 'admin-project-requests',
+    to: '/admin/project-requests',
+    label: 'Project Requests',
+    icon: ClipboardCheck,
+    category: 'Delivery',
+    description: 'Review incoming client project requests, assign PMs, and launch delivery.',
+    apiStatus: 'Live API connected',
+    allowedRoles: [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.PROJECT_MANAGER],
+    requiredPermissions: ['projects:write'],
+  },
+  {
     id: 'admin-tasks',
     to: '/admin/tasks',
     label: 'Tasks',
@@ -165,15 +205,31 @@ export const ADMIN_NAV_ITEMS = Object.freeze([
     requiredPermissions: ['support:read'],
   },
   {
-    id: 'admin-billing',
-    to: '/admin/billing',
-    label: 'Billing',
-    icon: Receipt,
-    category: 'Operations',
-    description: 'Server-returned invoices, payment records, and receipt metadata.',
-    apiStatus: 'Phase 9 API pending',
-    allowedRoles: [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.SALES_MANAGER],
-    requiredPermissions: ['billing:read'],
+    id: 'admin-finance',
+    to: '/admin/finance',
+    label: 'Finance & Accounts',
+    icon: Landmark,
+    category: 'Finance & Accounts',
+    description:
+      'Double-entry ledger, cash balances, income, expenses, infrastructure, payroll, budgets, P&L and audit logs.',
+    apiStatus: 'Live API connected',
+    allowedRoles: [ROLES.SUPER_ADMIN, ROLES.ADMIN],
+    requiredPermissions: ['finance:read'],
+    children: [
+      { id: 'admin-finance-overview', to: '/admin/finance', label: 'Financial Overview', icon: IndianRupee, end: true },
+      { id: 'admin-finance-income', to: '/admin/finance/income', label: 'Income Management', icon: Coins },
+      { id: 'admin-finance-expenses', to: '/admin/finance/expenses', label: 'Expense Management', icon: Receipt },
+      { id: 'admin-finance-infra', to: '/admin/finance/infrastructure', label: 'Infrastructure Costs', icon: Server },
+      { id: 'admin-finance-payroll', to: '/admin/finance/payroll', label: 'Employee Salaries & Payroll', icon: Users },
+      { id: 'admin-finance-invoices', to: '/admin/finance/invoices', label: 'Invoices & Payments', icon: FileCheck2 },
+      { id: 'admin-finance-accounts', to: '/admin/finance/accounts', label: 'Bank & Cash Accounts', icon: Wallet },
+      { id: 'admin-finance-cashflow', to: '/admin/finance/cash-flow', label: 'Cash Flow', icon: ArrowUpDown },
+      { id: 'admin-finance-pnl', to: '/admin/finance/profit-loss', label: 'Profit & Loss', icon: TrendingUp },
+      { id: 'admin-finance-budgets', to: '/admin/finance/budgets', label: 'Budget Management', icon: PiggyBank },
+      { id: 'admin-finance-projects', to: '/admin/finance/projects', label: 'Project Profitability', icon: FolderKanban },
+      { id: 'admin-finance-reports', to: '/admin/finance/reports', label: 'Financial Reports', icon: FileSpreadsheet },
+      { id: 'admin-finance-audit', to: '/admin/finance/audit-logs', label: 'Financial Audit Logs', icon: History },
+    ],
   },
   {
     id: 'admin-reports',
@@ -215,6 +271,39 @@ export const ADMIN_NAV_ITEMS = Object.freeze([
     requiredPermissions: ['users:read'],
   },
   {
+    id: 'admin-company',
+    to: '/admin/company',
+    label: 'Company & Teams',
+    icon: Building2,
+    category: 'Administration',
+    description: 'Departments, designations, project teams, workloads, and leave approvals.',
+    apiStatus: 'Live API connected',
+    allowedRoles: [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.PROJECT_MANAGER],
+    requiredPermissions: ['team:read'],
+  },
+  {
+    id: 'admin-attendance',
+    to: '/admin/attendance',
+    label: 'Attendance & Login',
+    icon: CalendarClock,
+    category: 'Administration',
+    description: '10:00 AM login cutoff monitoring, late login approvals, denied attempts, and attendance history.',
+    apiStatus: 'Live API connected',
+    allowedRoles: [ROLES.SUPER_ADMIN, ROLES.ADMIN],
+    requiredPermissions: ['attendance:manage', 'users:read'],
+  },
+  {
+    id: 'admin-blogs',
+    to: '/admin/blogs',
+    label: 'Blogs & Articles',
+    icon: BookOpen,
+    category: 'Administration',
+    description: 'Create, edit, publish, and manage articles shown on the public website blog.',
+    apiStatus: 'Live API connected',
+    allowedRoles: [ROLES.SUPER_ADMIN, ROLES.ADMIN],
+    requiredPermissions: ['blogs:read', 'settings:read'],
+  },
+  {
     id: 'admin-settings',
     to: '/admin/settings',
     label: 'Settings',
@@ -239,6 +328,17 @@ export const EMPLOYEE_NAV_ITEMS = Object.freeze([
     apiStatus: 'Phase 7 API pending',
     allowedRoles: [ROLES.EMPLOYEE],
     requiredPermissions: [],
+  },
+  {
+    id: 'employee-pm-worklogs',
+    to: '/employee/pm/worklogs',
+    label: 'PM Worklogs',
+    icon: Clock,
+    category: 'Delivery',
+    description: 'Project time tracking / worklog entries with manager approval workflow.',
+    apiStatus: 'Phase 2 PM module API connected',
+    allowedRoles: [ROLES.EMPLOYEE],
+    requiredPermissions: ['projects:read'],
   },
   {
     id: 'employee-projects',
@@ -351,6 +451,17 @@ export const CLIENT_NAV_ITEMS = Object.freeze([
     category: 'Engagement',
     description: 'Client-approved project progress, milestones, and timelines.',
     apiStatus: 'Phase 8 API pending',
+    allowedRoles: [ROLES.CLIENT],
+    requiredPermissions: ['client.projects:read'],
+  },
+  {
+    id: 'client-requests',
+    to: '/client/requests',
+    label: 'Project Requests',
+    icon: FileText,
+    category: 'Engagement',
+    description: 'Submit new project proposals, budgets, and track admin review status.',
+    apiStatus: 'Live API connected',
     allowedRoles: [ROLES.CLIENT],
     requiredPermissions: ['client.projects:read'],
   },
@@ -547,4 +658,42 @@ export function getPortalProfilePath(portal) {
     default:
       return '/auth/sign-in';
   }
+}
+
+const ADMIN_ROLE_SUBTITLES = Object.freeze({
+  [ROLES.SUPER_ADMIN]: 'Platform & Operations',
+  [ROLES.ADMIN]: 'Business Operations',
+  [ROLES.SALES_MANAGER]: 'CRM & Sales',
+  [ROLES.PROJECT_MANAGER]: 'Project Delivery',
+  [ROLES.DEVELOPER]: 'Engineering & Tasks',
+});
+
+function formatFallbackRoleLabel(roleCode) {
+  return String(roleCode)
+    .toLowerCase()
+    .split('_')
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+}
+
+/**
+ * Returns role-tailored portal and dashboard labels for authenticated users
+ * inside the `/admin` portal shell. Falls back to "Admin" labels when no role is set.
+ *
+ * @param {object | null | undefined} user
+ * @returns {{ roleLabel: string, portalName: string, dashboardTitle: string, sidebarSubtitle: string }}
+ */
+export function getAdminPortalIdentity(user) {
+  const primaryRole = extractUserRoles(user)[0] || null;
+  const roleLabel = primaryRole
+    ? ROLE_LABELS[primaryRole] || formatFallbackRoleLabel(primaryRole)
+    : 'Admin';
+
+  return {
+    roleLabel,
+    portalName: `${roleLabel} Portal`,
+    dashboardTitle: `${roleLabel} Dashboard`,
+    sidebarSubtitle: (primaryRole && ADMIN_ROLE_SUBTITLES[primaryRole]) || 'Business Operations',
+  };
 }

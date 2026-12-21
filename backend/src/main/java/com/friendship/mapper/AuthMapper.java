@@ -25,12 +25,13 @@ public class AuthMapper {
     private static final TypeReference<Map<String, Boolean>> PREFS_TYPE = new TypeReference<>() {};
     private final ObjectMapper objectMapper;
 
-    public AuthUserDto toAuthUserDto(CustomUserDetails details, String organizationName) {
+    public AuthUserDto toAuthUserDto(CustomUserDetails details, String organizationName, String employeeCode) {
         String primaryRole = details.getPrimaryRole() != null
                 ? details.getPrimaryRole().name()
                 : (details.getRoles().isEmpty() ? null : details.getRoles().get(0));
         return new AuthUserDto(
                 details.getId(),
+                employeeCode,
                 details.getFullName(),
                 details.getEmail(),
                 primaryRole,
@@ -42,10 +43,18 @@ public class AuthMapper {
     }
 
     public AuthUserDto toAuthUserDto(User user, String organizationName) {
-        return toAuthUserDto(new CustomUserDetails(user), organizationName);
+        return toAuthUserDto(new CustomUserDetails(user), organizationName, null);
+    }
+
+    public AuthUserDto toAuthUserDto(User user, String organizationName, String employeeCode) {
+        return toAuthUserDto(new CustomUserDetails(user), organizationName, employeeCode);
     }
 
     public UserDto toUserDto(User user) {
+        return toUserDto(user, null);
+    }
+
+    public UserDto toUserDto(User user, String employeeCode) {
         List<String> roleCodes = user.getRoles().stream()
                 .map(role -> role.getCode().name())
                 .sorted()
@@ -53,6 +62,7 @@ public class AuthMapper {
         String primaryRole = roleCodes.isEmpty() ? null : roleCodes.get(0);
         return new UserDto(
                 user.getId(),
+                employeeCode,
                 user.getFullName(),
                 user.getEmail(),
                 primaryRole,

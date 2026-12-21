@@ -159,7 +159,7 @@ export async function listOpportunities({
           : [];
 
   const items = rawList.map(normalizeOpportunity).filter(Boolean);
-  const total = Number(data.total ?? data.totalElements ?? items.length) || items.length;
+  const total = Number(data.totalItems ?? data.total ?? data.totalElements ?? items.length) || items.length;
   const resolvedPageSize = Number(data.pageSize ?? data.size ?? safePageSize) || safePageSize;
   const totalPages =
     Number(data.totalPages) || Math.max(1, Math.ceil(total / Math.max(1, resolvedPageSize)));

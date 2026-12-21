@@ -1,6 +1,7 @@
 package com.friendship.modules.payments.controller;
 
 import com.friendship.dto.response.BillingResponses.PaymentListResponse;
+import com.friendship.entity.Invoice;
 import com.friendship.modules.payments.dto.AdminPaymentsSummaryDto;
 import com.friendship.modules.payments.dto.CreatePaymentRequest;
 import com.friendship.modules.payments.dto.CreatePaymentResponse;
@@ -9,15 +10,27 @@ import com.friendship.modules.payments.dto.CreateStripeCheckoutResponse;
 import com.friendship.modules.payments.dto.PaymentStatusResponse;
 import com.friendship.modules.payments.dto.RefundPaymentRequest;
 import com.friendship.modules.payments.dto.VerifyPaymentRequest;
+import com.friendship.modules.payments.service.PaymentGatewayContext;
+import com.friendship.modules.payments.service.PaymentIdempotencyService;
 import com.friendship.modules.payments.service.PaymentService;
+import com.friendship.repository.InvoiceRepository;
+import com.friendship.repository.PaymentRepository;
+import com.friendship.security.CustomUserDetails;
+import com.friendship.security.SecurityUtils;
+import com.friendship.exception.BusinessRuleException;
+import com.friendship.exception.ResourceNotFoundException;
 import com.friendship.util.RequestUtils;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ContentDisposition;
@@ -41,6 +54,10 @@ import org.springframework.web.bind.annotation.RestController;
 public class PaymentController {
 
     private final PaymentService paymentService;
+    private final PaymentIdempotencyService idempotencyService;
+    private final PaymentRepository paymentRepository;
+    private final InvoiceRepository invoiceRepository;
+    private final ObjectMapper objectMapper;
 
     @PostMapping("/create-order")
     @PreAuthorize("hasAnyAuthority('*', 'billing:write', 'client:access', 'client.billing:read')")
@@ -49,8 +66,105 @@ public class PaymentController {
             @Valid @RequestBody CreatePaymentRequest request,
             HttpServletRequest httpRequest
     ) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(paymentService.createOrder(request, RequestUtils.resolveClientIp(httpRequest)));
+        String idempotencyKey = PaymentIdempotencyService.extractKey(httpRequest);
+        Long actorId = SecurityUtils.getCurrentUser().map(CustomUserDetails::getId).orElse(0L);
+        String ip = RequestUtils.resolveClientIp(httpRequest);
+
+        CreatePaymentResponse response;
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            response = createGatewayOrderWithoutClientKey(request, actorId, ip);
+        } else {
+            response = idempotencyService.executeIdempotent(
+                    "RAZORPAY_CREATE_ORDER:" + actorId,
+                    idempotencyKey,
+                    Map.of("actorId", actorId, "request", request),
+                    actorId,
+                    HttpStatus.CREATED.value(),
+                    CreatePaymentResponse.class,
+                    () -> executeCreateOrder(request, ip, idempotencyKey)
+            );
+        }
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    private CreatePaymentResponse executeCreateOrder(CreatePaymentRequest request, String ip, String key) {
+        PaymentGatewayContext.setIdempotencyKey(key);
+        try {
+            return paymentService.createOrder(request, ip);
+        } finally {
+            PaymentGatewayContext.clear();
+        }
+    }
+
+    /**
+     * Server-enforced single pending gateway order per actor + invoice when the client did not
+     * supply an idempotency key. The reservation is claimed through the idempotency records
+     * unique (scope, key) constraint, so concurrent duplicate settlement attempts are rejected
+     * with 422 instead of creating duplicate payments or colliding on receipt numbers.
+     */
+    private CreatePaymentResponse createGatewayOrderWithoutClientKey(
+            CreatePaymentRequest request, Long actorId, String ip
+    ) {
+        if (request.invoiceId() == null) {
+            // Direct/advance payment without an invoice: the client should supply an idempotency key.
+            return executeCreateOrder(request, ip, null);
+        }
+        String scope = "RAZORPAY_CREATE_ORDER:" + actorId;
+        String key = "inv:" + request.invoiceId();
+        PaymentIdempotencyService.ClaimOutcome claim = idempotencyService.tryClaimReservation(
+                scope, key, Map.of("actorId", actorId, "request", request), actorId
+        );
+        boolean proceed;
+        switch (claim.claim()) {
+            case CLAIMED -> proceed = true;
+            case DUPLICATE_IN_PROGRESS ->
+                throw new BusinessRuleException(
+                        "PENDING_ORDER_ALREADY_OPEN",
+                        "An active online payment session is already pending for this invoice. "
+                                + "Complete or cancel it before creating another."
+                );
+            case DUPLICATE_COMPLETED -> {
+                Invoice invoice = invoiceRepository.findById(request.invoiceId())
+                        .orElseThrow(() -> new ResourceNotFoundException("Invoice not found."));
+                BigDecimal openPending = paymentRepository.sumPendingAmountByInvoiceId(invoice.getId());
+                BigDecimal balanceDue = invoice.getBalanceDue() != null
+                        ? invoice.getBalanceDue()
+                        : BigDecimal.ZERO;
+                boolean hasActivePending = openPending != null && openPending.compareTo(BigDecimal.ZERO) > 0;
+                if (hasActivePending || balanceDue.compareTo(BigDecimal.ZERO) <= 0) {
+                    throw new BusinessRuleException(
+                            "DUPLICATE_SETTLEMENT",
+                            "A payment order for this invoice is already in progress or the invoice "
+                                    + "is settled in full. Complete or cancel it before creating another."
+                    );
+                }
+                // Remaining-balance payment: reuse the completed reservation for a fresh attempt.
+                proceed = true;
+            }
+            default -> throw new IllegalStateException("Unexpected idempotency claim outcome");
+        }
+        // No client idempotency key: the payment's idempotency_key stays NULL (the UNIQUE constraint on
+        // payments.idempotency_key allows multiple NULLs). The "inv:<invoiceId>" key is only used to claim
+        // the reservation record, not to stamp the payment.
+        PaymentGatewayContext.setIdempotencyKey(null);
+        try {
+            CreatePaymentResponse created = paymentService.createOrder(request, ip);
+            String responseJson;
+            try {
+                responseJson = objectMapper.writeValueAsString(created);
+            } catch (JsonProcessingException ex) {
+                throw new IllegalStateException("Unable to serialize idempotent response.", ex);
+            }
+            idempotencyService.markCompleted(
+                    claim.recordId(), HttpStatus.CREATED.value(), responseJson
+            );
+            return created;
+        } catch (RuntimeException | Error ex) {
+            idempotencyService.deleteClaimSafely(claim.recordId());
+            throw ex;
+        } finally {
+            PaymentGatewayContext.clear();
+        }
     }
 
     @PostMapping("/create-checkout-session")
@@ -60,8 +174,99 @@ public class PaymentController {
             @Valid @RequestBody CreateStripeCheckoutRequest request,
             HttpServletRequest httpRequest
     ) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(paymentService.createStripeCheckoutSession(request, RequestUtils.resolveClientIp(httpRequest)));
+        String idempotencyKey = PaymentIdempotencyService.extractKey(httpRequest);
+        Long actorId = SecurityUtils.getCurrentUser().map(CustomUserDetails::getId).orElse(0L);
+        String ip = RequestUtils.resolveClientIp(httpRequest);
+
+        CreateStripeCheckoutResponse response;
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            response = createCheckoutSessionWithoutClientKey(request, actorId, ip);
+        } else {
+            response = idempotencyService.executeIdempotent(
+                    "STRIPE_CREATE_SESSION:" + actorId,
+                    idempotencyKey,
+                    Map.of("actorId", actorId, "request", request),
+                    actorId,
+                    HttpStatus.CREATED.value(),
+                    CreateStripeCheckoutResponse.class,
+                    () -> executeCreateStripeSession(request, ip, idempotencyKey)
+            );
+        }
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    private CreateStripeCheckoutResponse executeCreateStripeSession(
+            CreateStripeCheckoutRequest request, String ip, String key
+    ) {
+        PaymentGatewayContext.setIdempotencyKey(key);
+        try {
+            return paymentService.createStripeCheckoutSession(request, ip);
+        } finally {
+            PaymentGatewayContext.clear();
+        }
+    }
+
+    private CreateStripeCheckoutResponse createCheckoutSessionWithoutClientKey(
+            CreateStripeCheckoutRequest request, Long actorId, String ip
+    ) {
+        if (request.invoiceId() == null) {
+            return executeCreateStripeSession(request, ip, null);
+        }
+        String scope = "STRIPE_CREATE_SESSION:" + actorId;
+        String key = "inv:" + request.invoiceId();
+        PaymentIdempotencyService.ClaimOutcome claim = idempotencyService.tryClaimReservation(
+                scope, key, Map.of("actorId", actorId, "request", request), actorId
+        );
+        boolean proceed;
+        switch (claim.claim()) {
+            case CLAIMED -> proceed = true;
+            case DUPLICATE_IN_PROGRESS ->
+                throw new BusinessRuleException(
+                        "PENDING_ORDER_ALREADY_OPEN",
+                        "An active online payment session is already pending for this invoice. "
+                                + "Complete or cancel it before creating another."
+                );
+            case DUPLICATE_COMPLETED -> {
+                Invoice invoice = invoiceRepository.findById(request.invoiceId())
+                        .orElseThrow(() -> new ResourceNotFoundException("Invoice not found."));
+                BigDecimal openPending = paymentRepository.sumPendingAmountByInvoiceId(invoice.getId());
+                BigDecimal balanceDue = invoice.getBalanceDue() != null
+                        ? invoice.getBalanceDue()
+                        : BigDecimal.ZERO;
+                boolean hasActivePending = openPending != null && openPending.compareTo(BigDecimal.ZERO) > 0;
+                if (hasActivePending || balanceDue.compareTo(BigDecimal.ZERO) <= 0) {
+                    throw new BusinessRuleException(
+                            "DUPLICATE_SETTLEMENT",
+                            "A checkout session for this invoice is already in progress or the invoice "
+                                    + "is settled in full. Complete or cancel it before creating another."
+                    );
+                }
+                proceed = true;
+            }
+            default -> throw new IllegalStateException("Unexpected idempotency claim outcome");
+        }
+        // No client idempotency key: the payment's idempotency_key stays NULL (the UNIQUE constraint on
+        // payments.idempotency_key allows multiple NULLs). The "inv:<invoiceId>" key is only used to claim
+        // the reservation record, not to stamp the payment.
+        PaymentGatewayContext.setIdempotencyKey(null);
+        try {
+            CreateStripeCheckoutResponse created = paymentService.createStripeCheckoutSession(request, ip);
+            String responseJson;
+            try {
+                responseJson = objectMapper.writeValueAsString(created);
+            } catch (JsonProcessingException ex) {
+                throw new IllegalStateException("Unable to serialize idempotent response.", ex);
+            }
+            idempotencyService.markCompleted(
+                    claim.recordId(), HttpStatus.CREATED.value(), responseJson
+            );
+            return created;
+        } catch (RuntimeException | Error ex) {
+            idempotencyService.deleteClaimSafely(claim.recordId());
+            throw ex;
+        } finally {
+            PaymentGatewayContext.clear();
+        }
     }
 
     @PostMapping("/verify")
@@ -71,7 +276,28 @@ public class PaymentController {
             @Valid @RequestBody VerifyPaymentRequest request,
             HttpServletRequest httpRequest
     ) {
-        return ResponseEntity.ok(paymentService.verifyPayment(request, RequestUtils.resolveClientIp(httpRequest)));
+        String idempotencyKey = PaymentIdempotencyService.extractKey(httpRequest);
+        Long actorId = SecurityUtils.getCurrentUser().map(CustomUserDetails::getId).orElse(0L);
+        String ip = RequestUtils.resolveClientIp(httpRequest);
+        return ResponseEntity.ok(idempotencyService.executeIdempotent(
+                "RAZORPAY_VERIFY:" + actorId,
+                idempotencyKey,
+                Map.of("actorId", actorId, "request", request),
+                actorId,
+                HttpStatus.OK.value(),
+                PaymentStatusResponse.class,
+                () -> paymentService.verifyPayment(request, ip)
+        ));
+    }
+
+    @PostMapping("/{paymentId}/cancel")
+    @PreAuthorize("hasAnyAuthority('*', 'billing:write', 'client:access', 'client.billing:read')")
+    @Operation(summary = "Cancel an open PENDING online checkout session so another payment attempt can proceed")
+    public ResponseEntity<PaymentStatusResponse> cancelPendingPayment(
+            @PathVariable Long paymentId,
+            HttpServletRequest httpRequest
+    ) {
+        return ResponseEntity.ok(paymentService.cancelPendingPayment(paymentId, RequestUtils.resolveClientIp(httpRequest)));
     }
 
     @GetMapping("/{paymentId}/status")
@@ -90,16 +316,30 @@ public class PaymentController {
 
     @PostMapping("/{paymentId}/refund")
     @PreAuthorize("hasAnyAuthority('*', 'billing:write')")
-    @Operation(summary = "Initiate a full or partial Razorpay refund (Admin only)")
+    @Operation(summary = "Initiate a full or partial Razorpay or Stripe refund (Admin only)")
     public ResponseEntity<PaymentStatusResponse> refundPayment(
             @PathVariable Long paymentId,
             @Valid @RequestBody(required = false) RefundPaymentRequest request,
             HttpServletRequest httpRequest
     ) {
-        return ResponseEntity.ok(paymentService.refundPayment(
-                paymentId,
-                request,
-                RequestUtils.resolveClientIp(httpRequest)
+        String idempotencyKey = PaymentIdempotencyService.extractKey(httpRequest);
+        Long actorId = SecurityUtils.getCurrentUser().map(CustomUserDetails::getId).orElse(0L);
+        String ip = RequestUtils.resolveClientIp(httpRequest);
+        return ResponseEntity.ok(idempotencyService.executeIdempotent(
+                "PAYMENT_REFUND:" + actorId + ":" + paymentId,
+                idempotencyKey,
+                Map.of("actorId", actorId, "paymentId", paymentId, "request", request != null ? request : Map.of()),
+                actorId,
+                HttpStatus.OK.value(),
+                PaymentStatusResponse.class,
+                () -> {
+                    PaymentGatewayContext.setIdempotencyKey(idempotencyKey);
+                    try {
+                        return paymentService.refundPayment(paymentId, request, ip);
+                    } finally {
+                        PaymentGatewayContext.clear();
+                    }
+                }
         ));
     }
 

@@ -4,6 +4,7 @@ import java.util.List;
 
 public record AuthUserDto(
         Long id,
+        String employeeCode,
         String name,
         String email,
         String role,

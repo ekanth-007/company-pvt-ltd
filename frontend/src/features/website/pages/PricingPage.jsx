@@ -2,7 +2,6 @@ import * as React from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, CheckCircle2, HelpCircle, ShieldAlert } from 'lucide-react';
-import { Alert } from '@/components/feedback/Alert';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { PageHero } from '@/features/website/components/PageHero';
@@ -57,18 +56,6 @@ export function PricingPage() {
         secondaryAction={{ label: 'View Delivery Templates', to: '/case-studies' }}
       />
 
-      <section aria-label="Scope and pricing disclaimer" className="home-blueprint__container">
-        <Alert
-          variant="warning"
-          title="Scope & pricing disclaimer — no binding public rates"
-          className="rounded-none border-[color:var(--bp-rule-dark-strong)] bg-[color:var(--bp-whiteprint-alt)] text-[color:var(--bp-ink-dark)]"
-        >
-          Friendship does not publish generic flat rates or binding online quotes. Final commercial
-          terms, milestones, taxes, and timelines are issued only in a formal written quotation or
-          statement of work after reviewing your requirements.
-        </Alert>
-      </section>
-
       <section aria-labelledby="website-plans-heading" className="home-blueprint__container space-y-6">
         <div className="space-y-2 border-b-2 border-[color:var(--bp-rule-dark-strong)] pb-5">
           <h2
@@ -119,7 +106,7 @@ export function PricingPage() {
                       {plan.features.map((feature) => (
                         <li key={feature} className="flex items-start gap-2">
                           <CheckCircle2
-                            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[color:var(--bp-accent-signal)]"
+                            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[color:var(--color-primary)]"
                             aria-hidden="true"
                           />
                           <span>{feature}</span>
@@ -141,7 +128,9 @@ export function PricingPage() {
 
               <div className="mt-6 border-t border-[color:var(--bp-rule-dark)] pt-4">
                 <Button asChild variant="outline" size="sm" className="w-full">
-                  <Link to="/contact">
+                  <Link
+                    to={`/contact?plan=${encodeURIComponent(plan.tier)}&service=${encodeURIComponent('custom-software')}`}
+                  >
                     <span>Choose {plan.tier}</span>
                     <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                   </Link>
@@ -208,7 +197,7 @@ export function PricingPage() {
                       {model.bestFor.map((point) => (
                         <li key={point} className="flex items-start gap-2">
                           <CheckCircle2
-                            className="mt-0.5 h-4 w-4 shrink-0 text-[color:var(--bp-accent-signal)]"
+                            className="mt-0.5 h-4 w-4 shrink-0 text-[color:var(--color-primary)]"
                             aria-hidden="true"
                           />
                           <span>{point}</span>
@@ -228,7 +217,7 @@ export function PricingPage() {
 
               <div className="mt-6 border-t border-[color:var(--bp-rule-dark)] pt-4">
                 <Button asChild variant="outline" size="sm" className="w-full sm:w-auto">
-                  <Link to="/contact">
+                  <Link to={`/contact?plan=${encodeURIComponent(model.name)}`}>
                     <span>Discuss {model.name}</span>
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </Link>
@@ -255,7 +244,10 @@ export function PricingPage() {
 
         <div className="grid gap-px border border-[color:var(--bp-rule-dark-strong)] bg-[color:var(--bp-rule-dark)] sm:grid-cols-2 lg:grid-cols-4">
           {PRICING_SCOPE_FACTORS.map((factor, idx) => (
-            <article key={factor.title} className="bp-reveal bg-[color:var(--bp-whiteprint)] p-6">
+            <article
+              key={factor.title}
+              className="home-blueprint__matrix-cell bp-reveal bg-[color:var(--bp-whiteprint)] p-6"
+            >
               <span className="home-blueprint__num block text-xs text-[color:var(--bp-ink-dark-muted)]">
                 {String(idx + 1).padStart(2, '0')}
               </span>
@@ -286,7 +278,10 @@ export function PricingPage() {
 
         <div className="grid gap-px border border-[color:var(--bp-rule-dark-strong)] bg-[color:var(--bp-rule-dark)] md:grid-cols-2">
           {PRICING_FAQS.map((faq, idx) => (
-            <article key={faq.question} className="bp-reveal bg-[color:var(--bp-whiteprint)] p-6">
+            <article
+              key={faq.question}
+              className="home-blueprint__matrix-cell bp-reveal bg-[color:var(--bp-whiteprint)] p-6"
+            >
               <span className="home-blueprint__num block text-xs text-[color:var(--bp-ink-dark-muted)]">
                 {String(idx + 1).padStart(2, '0')}
               </span>

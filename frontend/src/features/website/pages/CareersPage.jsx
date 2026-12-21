@@ -10,7 +10,6 @@ import {
   MapPin,
   ShieldCheck,
 } from 'lucide-react';
-import { Alert } from '@/components/feedback/Alert';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { Button } from '@/components/ui/Button';
 import { PageHero } from '@/features/website/components/PageHero';
@@ -19,7 +18,6 @@ import {
   CAREER_CULTURE_PRINCIPLES,
   CAREER_DEPARTMENTS,
   CAREER_ROLE_TEMPLATES,
-  CAREERS_META,
 } from '@/features/website/data/engageWebsiteData';
 import { useBlueprintReveal } from '@/hooks/useBlueprintReveal';
 
@@ -67,14 +65,6 @@ export function CareersPage() {
         </div>
       </PageHero>
 
-      <section aria-labelledby="careers-contract-notice" className="home-blueprint__band-light">
-        <div className="home-blueprint__container">
-          <Alert variant="info" className="rounded-none bp-reveal" title={CAREERS_META.noticeTitle}>
-            <p id="careers-contract-notice">{CAREERS_META.noticeDescription}</p>
-          </Alert>
-        </div>
-      </section>
-
       <section aria-labelledby="culture-heading" className="home-blueprint__band-tinted">
         <div className="home-blueprint__container">
           <div className="mb-8 max-w-2xl space-y-2">
@@ -95,11 +85,11 @@ export function CareersPage() {
               return (
                 <article
                   key={principle.id}
-                  className="bp-reveal bg-[color:var(--bp-whiteprint)] p-6"
+                  className="home-blueprint__matrix-cell bp-reveal bg-[color:var(--bp-whiteprint)] p-6"
                 >
                   <div className="mb-4 flex items-center justify-between">
-                    <div className="flex h-10 w-10 items-center justify-center border border-[color:var(--bp-rule-dark)] bg-[color:var(--bp-whiteprint-alt)] text-[color:var(--color-primary)]">
-                      <Icon className="h-5 w-5" aria-hidden="true" />
+                    <div className="bp-icon-badge flex h-10 w-10 items-center justify-center border border-[color:var(--bp-rule-dark)] bg-[color:var(--bp-whiteprint-alt)] text-[color:var(--color-primary)]">
+                      <Icon className="bp-icon-subtle h-5 w-5" aria-hidden="true" />
                     </div>
                     <span className="home-blueprint__num text-xs text-[color:var(--bp-ink-dark-muted)]">
                       0{idx + 1}
@@ -150,6 +140,7 @@ export function CareersPage() {
                     key={department}
                     type="button"
                     size="sm"
+                    className="min-h-[44px] px-3.5"
                     variant={isSelected ? 'primary' : 'outline'}
                     aria-pressed={isSelected}
                     onClick={() => setSelectedDepartment(department)}
@@ -163,7 +154,7 @@ export function CareersPage() {
 
           {filteredRoles.length === 0 ? (
             <EmptyState
-              className="rounded-none border-[color:var(--bp-rule-dark-strong)] bg-[color:var(--bp-whiteprint)]"
+              className="border-[color:var(--bp-rule-dark-strong)] bg-[color:var(--bp-whiteprint)]"
               icon={Briefcase}
               title="No role templates in this department"
               description="Try selecting another department filter or view all role templates."

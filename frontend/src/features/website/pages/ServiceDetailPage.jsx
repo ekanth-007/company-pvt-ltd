@@ -90,12 +90,12 @@ export function ServiceDetailPage() {
                 <span className="home-blueprint__num mr-2">01</span>
                 Common Challenge
               </span>
-              <h3
+              <h2
                 id="service-problem-capabilities"
                 className="home-blueprint__item-title mt-2 text-[color:var(--bp-ink-dark)]"
               >
                 Problem we help solve
-              </h3>
+              </h2>
               <p className="mt-3 text-sm leading-relaxed text-[color:var(--bp-ink-dark-muted)] sm:text-base">
                 {service.problem}
               </p>
@@ -106,9 +106,9 @@ export function ServiceDetailPage() {
                 <span className="home-blueprint__num mr-2">02</span>
                 Core Capabilities
               </span>
-              <h3 className="home-blueprint__item-title mt-2 text-[color:var(--bp-ink-dark)]">
+              <h2 className="home-blueprint__item-title mt-2 text-[color:var(--bp-ink-dark)]">
                 What Friendship delivers
-              </h3>
+              </h2>
               <ul className="mt-4 space-y-3">
                 {service.capabilities.map((capability) => (
                   <li
@@ -142,7 +142,7 @@ export function ServiceDetailPage() {
                 {service.process.map((step, index) => (
                   <li
                     key={step}
-                    className="bp-reveal flex items-start gap-4 border border-[color:var(--bp-rule-dark)] bg-[color:var(--bp-whiteprint)] p-4"
+                    className="home-blueprint__matrix-cell bp-reveal flex items-start gap-4 border border-[color:var(--bp-rule-dark)] bg-[color:var(--bp-whiteprint)] p-4"
                   >
                     <span className="home-blueprint__num inline-flex h-7 w-7 shrink-0 items-center justify-center border border-[color:var(--bp-rule-dark-strong)] bg-[color:var(--bp-paper)] text-xs text-[color:var(--bp-ink-light)]">
                       {String(index + 1).padStart(2, '0')}
@@ -204,28 +204,32 @@ export function ServiceDetailPage() {
                         aria-expanded={isOpen}
                         aria-controls={panelId}
                         onClick={() => setOpenFaqIndex(isOpen ? -1 : index)}
-                        className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left text-sm font-semibold text-[color:var(--bp-ink-dark)] hover:bg-[color:var(--bp-whiteprint-alt)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[color:var(--bp-accent-signal)] sm:text-base"
+                        className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left text-sm font-semibold text-[color:var(--bp-ink-dark)] transition-colors duration-200 hover:bg-[color:var(--bp-whiteprint-alt)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[color:var(--focus-ring-color)] sm:text-base"
                       >
                         <span>{entry.question}</span>
                         <ChevronDown
                           className={cn(
-                            'h-4 w-4 shrink-0 text-[color:var(--bp-ink-dark-muted)] transition-transform',
-                            isOpen ? 'rotate-180' : ''
+                            'h-4 w-4 shrink-0 text-[color:var(--bp-ink-dark-muted)] transition-transform duration-200 ease-out',
+                            isOpen ? 'rotate-180 text-[color:var(--color-primary)]' : ''
                           )}
                           aria-hidden="true"
                         />
                       </button>
                     </h3>
-                    {isOpen ? (
-                      <div
-                        id={panelId}
-                        role="region"
-                        aria-labelledby={buttonId}
-                        className="border-t border-[color:var(--bp-rule-dark)] bg-[color:var(--bp-whiteprint-alt)] px-5 py-4 text-sm leading-relaxed text-[color:var(--bp-ink-dark-muted)]"
-                      >
-                        {entry.answer}
+                    <div
+                      id={panelId}
+                      role="region"
+                      aria-labelledby={buttonId}
+                      aria-hidden={!isOpen}
+                      data-open={isOpen ? 'true' : 'false'}
+                      className="bp-accordion-panel"
+                    >
+                      <div className="bp-accordion-inner">
+                        <div className="border-t border-[color:var(--bp-rule-dark)] bg-[color:var(--bp-whiteprint-alt)] px-5 py-4 text-sm leading-relaxed text-[color:var(--bp-ink-dark-muted)]">
+                          {entry.answer}
+                        </div>
                       </div>
-                    ) : null}
+                    </div>
                   </div>
                 );
               })}

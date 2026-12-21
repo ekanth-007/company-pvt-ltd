@@ -6,6 +6,7 @@ import com.friendship.dto.response.NotificationResponses.NotificationListRespons
 import com.friendship.dto.response.NotificationResponses.UnreadCountResponse;
 import com.friendship.entity.ClientContact;
 import com.friendship.entity.Notification;
+import com.friendship.entity.NotificationSetting;
 import com.friendship.entity.User;
 import com.friendship.enums.NotificationSeverity;
 import com.friendship.enums.PortalScope;
@@ -13,9 +14,11 @@ import com.friendship.enums.RoleCode;
 import com.friendship.enums.UserStatus;
 import com.friendship.exception.ForbiddenException;
 import com.friendship.exception.ResourceNotFoundException;
+import com.friendship.mapper.AuthMapper;
 import com.friendship.mapper.PortalAndSupportMapper;
 import com.friendship.repository.ClientContactRepository;
 import com.friendship.repository.NotificationRepository;
+import com.friendship.repository.NotificationSettingRepository;
 import com.friendship.repository.UserRepository;
 import com.friendship.security.SecurityUtils;
 import com.friendship.service.NotificationService;
@@ -39,9 +42,11 @@ import org.springframework.transaction.annotation.Transactional;
 public class NotificationServiceImpl implements NotificationService {
 
     private final NotificationRepository notificationRepository;
+    private final NotificationSettingRepository notificationSettingRepository;
     private final ClientContactRepository clientContactRepository;
     private final UserRepository userRepository;
     private final PortalAndSupportMapper mapper;
+    private final AuthMapper authMapper;
     private final CrmLookupHelper helper;
 
     @Override
@@ -159,6 +164,13 @@ public class NotificationServiceImpl implements NotificationService {
         if (recipient == null || recipient.getDeletedAt() != null || recipient.getStatus() != UserStatus.ACTIVE) {
             return;
         }
+        NotificationSetting policy = notificationSettingRepository.findById(1L).orElse(null);
+        boolean inAppEnabled = policy == null || policy.isEnableInAppNotifications();
+        if (!inAppEnabled
+                || !isPolicyEnabledForEvent(policy, scope, category, title, severity)
+                || !isUserPreferenceEnabled(recipient, scope, category)) {
+            return;
+        }
         Notification notification = new Notification();
         notification.setRecipient(recipient);
         notification.setPortalScope(scope != null ? scope : PortalScope.ADMIN);
@@ -237,5 +249,53 @@ public class NotificationServiceImpl implements NotificationService {
                         entityType, entityId, relatedPath, relatedLabel);
             }
         }
+    }
+
+    private boolean isPolicyEnabledForEvent(
+            NotificationSetting policy,
+            PortalScope scope,
+            String category,
+            String title,
+            NotificationSeverity severity
+    ) {
+        if (policy == null || scope == PortalScope.CLIENT) {
+            return true;
+        }
+        String cat = category != null ? category.trim().toUpperCase() : "";
+        String lowerTitle = title != null ? title.toLowerCase(java.util.Locale.ROOT) : "";
+        return switch (cat) {
+            case "ENQUIRY" -> policy.isNotifyOnNewEnquiry();
+            case "QUOTATION", "APPROVAL" -> policy.isNotifyOnQuotationApproval();
+            case "SUPPORT" -> !(severity == NotificationSeverity.CRITICAL
+                    || severity == NotificationSeverity.WARNING) || policy.isNotifyOnSupportEscalation();
+            case "BILLING", "INVOICE" -> !lowerTitle.contains("overdue") || policy.isNotifyOnInvoiceOverdue();
+            default -> true;
+        };
+    }
+
+    private boolean isUserPreferenceEnabled(User recipient, PortalScope scope, String category) {
+        Map<String, Boolean> prefs = authMapper.readPreferences(recipient.getPreferencesJson());
+        if (prefs.isEmpty()) {
+            return true;
+        }
+        String cat = category != null ? category.trim().toUpperCase() : "";
+        if (scope == PortalScope.CLIENT) {
+            return switch (cat) {
+                case "MILESTONE" -> !Boolean.FALSE.equals(prefs.get("notifyMilestoneUpdates"));
+                case "DELIVERABLE", "DOCUMENT" -> !Boolean.FALSE.equals(prefs.get("notifyDeliverableShared"));
+                case "APPROVAL" -> !Boolean.FALSE.equals(prefs.get("notifyApprovalRequests"));
+                case "BILLING", "INVOICE", "PAYMENT" -> !Boolean.FALSE.equals(prefs.get("notifyBillingUpdates"));
+                case "SUPPORT" -> !Boolean.FALSE.equals(prefs.get("notifySupportReplies"));
+                default -> true;
+            };
+        }
+        if (scope == PortalScope.EMPLOYEE) {
+            return switch (cat) {
+                case "TASK" -> !Boolean.FALSE.equals(prefs.get("notifyTaskAssignments"));
+                case "PROJECT" -> !Boolean.FALSE.equals(prefs.get("notifyProjectUpdates"));
+                default -> true;
+            };
+        }
+        return true;
     }
 }

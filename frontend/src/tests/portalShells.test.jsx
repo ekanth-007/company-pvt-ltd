@@ -64,15 +64,16 @@ describe('Role-aware navigation builder', () => {
         'Sales & Quotations',
         'Clients',
         'Documents',
-        'Billing',
         'Reports & Analytics',
         'Notifications',
+        'PM Worklogs',
       ])
     );
     expect(labels).not.toContain('Projects');
     expect(labels).not.toContain('Tasks');
     expect(labels).not.toContain('Team');
     expect(labels).not.toContain('Users & Roles');
+    expect(labels).not.toContain('Finance & Accounts');
     expect(labels).not.toContain('Settings');
   });
 
@@ -89,6 +90,7 @@ describe('Role-aware navigation builder', () => {
         'Support',
         'Reports & Analytics',
         'Notifications',
+        'PM Worklogs',
       ])
     );
     expect(pmLabels).not.toContain('CRM & Leads');
@@ -106,6 +108,7 @@ describe('Role-aware navigation builder', () => {
         'Documents',
         'Support',
         'Notifications',
+        'PM Worklogs',
       ])
     );
     expect(devLabels).not.toContain('CRM & Leads');
@@ -119,7 +122,7 @@ describe('Role-aware navigation builder', () => {
     const employeeInEmp = getPortalNavigation(PORTALS.EMPLOYEE, { role: ROLES.EMPLOYEE });
     expect(employeeInEmp.length).toBe(EMPLOYEE_NAV_ITEMS.length);
     expect(labelsOf(employeeInEmp)).toEqual(
-      expect.arrayContaining(['Dashboard', 'My Projects', 'My Tasks', 'Team Directory', 'Profile'])
+      expect.arrayContaining(['Dashboard', 'My Projects', 'My Tasks', 'PM Worklogs', 'Team Directory', 'Profile'])
     );
     expect(getPortalNavigation(PORTALS.ADMIN, { role: ROLES.EMPLOYEE })).toEqual([]);
     expect(getPortalNavigation(PORTALS.CLIENT, { role: ROLES.EMPLOYEE })).toEqual([]);
@@ -137,6 +140,7 @@ describe('Role-aware navigation builder', () => {
         'Profile',
       ])
     );
+    expect(labelsOf(clientInClient)).not.toContain('PM Worklogs');
     expect(getPortalNavigation(PORTALS.ADMIN, { role: ROLES.CLIENT })).toEqual([]);
     expect(getPortalNavigation(PORTALS.EMPLOYEE, { role: ROLES.CLIENT })).toEqual([]);
   });
@@ -184,9 +188,15 @@ describe('Phase 3 portal dashboard structural shells', () => {
       <AdminDashboardPage user={{ name: 'Ananya', role: ROLES.SALES_MANAGER }} />
     );
 
-    expect(document.title).toBe('Admin Dashboard | Friendship');
-    expect(screen.getByRole('heading', { level: 1, name: 'Admin Dashboard' })).toBeInTheDocument();
-    expect(screen.getByText('Role: SALES_MANAGER')).toBeInTheDocument();
+    expect(document.title).toBe('Sales Manager Dashboard | Friendship');
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Sales Manager Dashboard' })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Sales Manager Workspace Modules' })
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Role: SALES_MANAGER')).not.toBeInTheDocument();
+    expect(screen.queryByText('Internal Staff')).not.toBeInTheDocument();
     expect(screen.getByText('Backend-Authoritative Access')).toBeInTheDocument();
     expect(screen.getByText('API Contract Pending')).toBeInTheDocument();
 
@@ -199,10 +209,7 @@ describe('Phase 3 portal dashboard structural shells', () => {
     ).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { level: 3, name: 'Settings' })).not.toBeInTheDocument();
 
-    expect(screen.getByRole('link', { name: 'Notifications' })).toHaveAttribute(
-      'href',
-      '/admin/notifications'
-    );
+    expect(screen.queryByRole('link', { name: 'Notifications' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Profile' })).toHaveAttribute('href', '/admin/profile');
 
     const text = container.textContent || '';
@@ -224,10 +231,7 @@ describe('Phase 3 portal dashboard structural shells', () => {
     expect(screen.getByRole('heading', { level: 3, name: 'Attendance' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 3, name: 'Leave Requests' })).toBeInTheDocument();
 
-    expect(screen.getByRole('link', { name: 'Notifications' })).toHaveAttribute(
-      'href',
-      '/employee/notifications'
-    );
+    expect(screen.queryByRole('link', { name: 'Notifications' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Profile' })).toHaveAttribute(
       'href',
       '/employee/profile'
@@ -245,7 +249,8 @@ describe('Phase 3 portal dashboard structural shells', () => {
 
     expect(document.title).toBe('Client Dashboard | Friendship');
     expect(screen.getByRole('heading', { level: 1, name: 'Client Dashboard' })).toBeInTheDocument();
-    expect(screen.getByText('Client-Visible Workspace')).toBeInTheDocument();
+    expect(screen.queryByText('Client-Visible Workspace')).not.toBeInTheDocument();
+    expect(screen.getByText('Client-Visible Data Scope')).toBeInTheDocument();
     expect(
       screen.getByRole('heading', { level: 3, name: 'Projects & Milestones' })
     ).toBeInTheDocument();

@@ -14,8 +14,10 @@ import com.friendship.entity.User;
 import com.friendship.enums.NotificationSeverity;
 import com.friendship.enums.PaymentStatus;
 import com.friendship.exception.BusinessRuleException;
+import com.friendship.exception.DuplicateResourceException;
 import com.friendship.exception.ForbiddenException;
 import com.friendship.exception.ResourceNotFoundException;
+import com.friendship.modules.finance.service.FinanceIntegrationService;
 import com.friendship.modules.payments.config.RazorpayProperties;
 import com.friendship.modules.payments.config.StripeProperties;
 import com.friendship.modules.payments.dto.AdminPaymentsSummaryDto;
@@ -59,10 +61,16 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Slf4j
 @Service
@@ -85,151 +93,271 @@ public class PaymentServiceImpl implements PaymentService {
     private final NotificationService notificationService;
     private final CrmLookupHelper helper;
     private final ObjectMapper objectMapper;
+    private final FinanceIntegrationService financeIntegrationService;
+    private final PlatformTransactionManager txManager;
+
+    private TransactionTemplate tx() {
+        return new TransactionTemplate(txManager);
+    }
+
+    private TransactionTemplate requiresNewTx() {
+        TransactionTemplate tmpl = new TransactionTemplate(txManager);
+        tmpl.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return tmpl;
+    }
+
+    private record GatewayReservation(
+            Long paymentId,
+            String receiptNumber,
+            Long invoiceId,
+            String invoiceNumber,
+            Long organizationId,
+            long amountMinor,
+            BigDecimal payableAmount,
+            String currency,
+            String customerName,
+            String customerEmail,
+            String customerPhone,
+            String companyName,
+            String description
+    ) {
+    }
 
     @Override
-    @Transactional
     public CreatePaymentResponse createOrder(CreatePaymentRequest request, String ipAddress) {
         Long userId = SecurityUtils.requireCurrentUser().getId();
-        User currentUser = userRepository.findByIdAndDeletedAtIsNull(userId)
-                .orElseThrow(() -> new ResourceNotFoundException("Authenticated user not found."));
-        OrderContext ctx = resolveOrderContext(
-                request.invoiceId(),
-                request.amount(),
-                request.currency(),
-                currentUser,
-                hasBillingAdminAccess()
-        );
+        boolean adminAccess = hasBillingAdminAccess();
+        String idempotencyKey = PaymentGatewayContext.getIdempotencyKey();
 
-        long amountInPaise = toMinorUnits(ctx.payableAmount(), ctx.currency());
-        String tempOrderCode = generateUniqueReceiptWithPrefix("ORD");
+        // Phase A: Lock invoice, reserve PENDING row, commit before external HTTP call
+        GatewayReservation res = tx().execute(status -> {
+            User currentUser = userRepository.findByIdAndDeletedAtIsNull(userId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Authenticated user not found."));
+            OrderContext ctx = resolveOrderContext(
+                    request.invoiceId(),
+                    request.amount(),
+                    request.currency(),
+                    currentUser,
+                    adminAccess
+            );
+            long amountInPaise = toMinorUnits(ctx.payableAmount(), ctx.currency());
+            String tempOrderCode = generateUniqueReceiptWithPrefix("ORD");
 
-        Map<String, String> notesMap = new LinkedHashMap<>();
-        notesMap.put("organizationId", String.valueOf(ctx.organization().getId()));
-        if (ctx.invoice() != null) {
-            notesMap.put("invoiceId", String.valueOf(ctx.invoice().getId()));
-            notesMap.put("invoiceNumber", ctx.invoice().getInvoiceNumber());
+            Payment payment = buildPendingGatewayPayment(
+                    tempOrderCode,
+                    "RES-" + tempOrderCode,
+                    ctx,
+                    amountInPaise,
+                    "Razorpay Checkout",
+                    "RAZORPAY",
+                    request.notes()
+            );
+            payment.setIdempotencyKey(idempotencyKey);
+            Payment saved = paymentRepository.save(payment);
+
+            return new GatewayReservation(
+                    saved.getId(),
+                    saved.getReceiptNumber(),
+                    ctx.invoice() != null ? ctx.invoice().getId() : null,
+                    ctx.invoice() != null ? ctx.invoice().getInvoiceNumber() : "Direct / Advance Payment",
+                    ctx.organization().getId(),
+                    amountInPaise,
+                    ctx.payableAmount(),
+                    ctx.currency(),
+                    currentUser.getFullName(),
+                    currentUser.getEmail(),
+                    currentUser.getPhone() != null ? currentUser.getPhone() : "",
+                    resolveCompanyName(),
+                    buildPaymentDescription(ctx)
+            );
+        });
+
+        // Phase B: Call Razorpay API without holding DB row locks
+        RazorpayOrderResult orderResult;
+        try {
+            Map<String, String> notesMap = new LinkedHashMap<>();
+            notesMap.put("organizationId", String.valueOf(res.organizationId()));
+            if (res.invoiceId() != null) {
+                notesMap.put("invoiceId", String.valueOf(res.invoiceId()));
+                notesMap.put("invoiceNumber", res.invoiceNumber());
+            }
+            orderResult = razorpayService.createOrder(
+                    res.amountMinor(),
+                    res.currency(),
+                    res.receiptNumber(),
+                    notesMap
+            );
+        } catch (RuntimeException | Error ex) {
+            deleteUnconfirmedReservation(res.paymentId());
+            throw ex;
         }
 
-        RazorpayOrderResult orderResult = razorpayService.createOrder(
-                amountInPaise,
-                ctx.currency(),
-                tempOrderCode,
-                notesMap
-        );
-
-        Payment payment = buildPendingGatewayPayment(
-                tempOrderCode,
-                orderResult.razorpayOrderId(),
-                ctx,
-                amountInPaise,
-                "Razorpay Checkout",
-                "RAZORPAY",
-                request.notes()
-        );
-        payment.setRazorpayOrderId(orderResult.razorpayOrderId());
-        Payment saved = paymentRepository.save(payment);
-
-        helper.audit("RAZORPAY_ORDER_CREATED", "PAYMENT", saved.getId(), ipAddress);
-
-        String companyName = resolveCompanyName();
-        String description = buildPaymentDescription(ctx);
+        // Phase C: Persist gateway order ID
+        String finalStatus = tx().execute(status -> {
+            Payment payment = paymentRepository.findLockedById(res.paymentId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Reserved payment record missing."));
+            payment.setRazorpayOrderId(orderResult.razorpayOrderId());
+            payment.setReferenceNumber(orderResult.razorpayOrderId());
+            Payment updated = paymentRepository.save(payment);
+            helper.audit("RAZORPAY_ORDER_CREATED", "PAYMENT", updated.getId(), ipAddress);
+            return updated.getStatus();
+        });
 
         return new CreatePaymentResponse(
-                saved.getId(),
-                saved.getReceiptNumber(),
-                ctx.invoice() != null ? ctx.invoice().getId() : null,
-                ctx.invoice() != null ? ctx.invoice().getInvoiceNumber() : "Direct / Advance Payment",
+                res.paymentId(),
+                res.receiptNumber(),
+                res.invoiceId(),
+                res.invoiceNumber(),
                 orderResult.razorpayOrderId(),
                 razorpayProperties.getKeyId(),
-                amountInPaise,
-                ctx.payableAmount(),
-                ctx.currency(),
-                saved.getStatus(),
-                currentUser.getFullName(),
-                currentUser.getEmail(),
-                currentUser.getPhone() != null ? currentUser.getPhone() : "",
-                companyName,
-                description
+                res.amountMinor(),
+                res.payableAmount(),
+                res.currency(),
+                finalStatus,
+                res.customerName(),
+                res.customerEmail(),
+                res.customerPhone(),
+                res.companyName(),
+                res.description()
         );
     }
 
     @Override
-    @Transactional
     public CreateStripeCheckoutResponse createStripeCheckoutSession(
             CreateStripeCheckoutRequest request,
             String ipAddress
     ) {
         Long userId = SecurityUtils.requireCurrentUser().getId();
-        User currentUser = userRepository.findByIdAndDeletedAtIsNull(userId)
-                .orElseThrow(() -> new ResourceNotFoundException("Authenticated user not found."));
-        OrderContext ctx = resolveOrderContext(
-                request.invoiceId(),
-                request.amount(),
-                request.currency(),
-                currentUser,
-                hasBillingAdminAccess()
-        );
+        boolean adminAccess = hasBillingAdminAccess();
+        String idempotencyKey = PaymentGatewayContext.getIdempotencyKey();
 
-        long amountMinor = toMinorUnits(ctx.payableAmount(), ctx.currency());
-        String tempOrderCode = generateUniqueReceiptWithPrefix("ORD");
+        // Phase A: Lock invoice, reserve PENDING row, release lock
+        GatewayReservation res = tx().execute(status -> {
+            User currentUser = userRepository.findByIdAndDeletedAtIsNull(userId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Authenticated user not found."));
+            OrderContext ctx = resolveOrderContext(
+                    request.invoiceId(),
+                    request.amount(),
+                    request.currency(),
+                    currentUser,
+                    adminAccess
+            );
+            long amountMinor = toMinorUnits(ctx.payableAmount(), ctx.currency());
+            String tempOrderCode = generateUniqueReceiptWithPrefix("ORD");
 
-        Payment pending = buildPendingGatewayPayment(
-                tempOrderCode,
-                tempOrderCode,
-                ctx,
-                amountMinor,
-                "Stripe Checkout",
-                "STRIPE",
-                request.notes()
-        );
-        Payment saved = paymentRepository.save(pending);
+            Payment pending = buildPendingGatewayPayment(
+                    tempOrderCode,
+                    "RES-" + tempOrderCode,
+                    ctx,
+                    amountMinor,
+                    "Stripe Checkout",
+                    "STRIPE",
+                    request.notes()
+            );
+            pending.setIdempotencyKey(idempotencyKey);
+            Payment saved = paymentRepository.save(pending);
 
-        Map<String, String> metadata = new LinkedHashMap<>();
-        metadata.put("paymentId", String.valueOf(saved.getId()));
-        metadata.put("organizationId", String.valueOf(ctx.organization().getId()));
-        if (ctx.invoice() != null) {
-            metadata.put("invoiceId", String.valueOf(ctx.invoice().getId()));
-            metadata.put("invoiceNumber", ctx.invoice().getInvoiceNumber());
+            return new GatewayReservation(
+                    saved.getId(),
+                    saved.getReceiptNumber(),
+                    ctx.invoice() != null ? ctx.invoice().getId() : null,
+                    ctx.invoice() != null ? ctx.invoice().getInvoiceNumber() : "Direct / Advance Payment",
+                    ctx.organization().getId(),
+                    amountMinor,
+                    ctx.payableAmount(),
+                    ctx.currency(),
+                    currentUser.getFullName(),
+                    currentUser.getEmail(),
+                    currentUser.getPhone() != null ? currentUser.getPhone() : "",
+                    resolveCompanyName(),
+                    buildPaymentDescription(ctx)
+            );
+        });
+
+        // Phase B: Call Stripe API outside DB lock with idempotency key
+        StripeCheckoutSessionResult session;
+        try {
+            Map<String, String> metadata = new LinkedHashMap<>();
+            metadata.put("paymentId", String.valueOf(res.paymentId()));
+            metadata.put("organizationId", String.valueOf(res.organizationId()));
+            if (res.invoiceId() != null) {
+                metadata.put("invoiceId", String.valueOf(res.invoiceId()));
+                metadata.put("invoiceNumber", res.invoiceNumber());
+            }
+
+            String baseUrl = helper.firstNonBlank(appProperties.getMail().getFrontendBaseUrl(), "http://localhost:5173")
+                    .replaceAll("/+$", "");
+            String successUrl = baseUrl + "/client/billing?tab=invoices&stripe_status=success&paymentId=" + res.paymentId();
+            String cancelUrl = baseUrl + "/client/billing?tab=invoices&stripe_status=cancelled&paymentId=" + res.paymentId();
+
+            PaymentGatewayContext.setIdempotencyKey(
+                    idempotencyKey != null && !idempotencyKey.isBlank()
+                            ? idempotencyKey
+                            : "chk_ref_" + res.paymentId()
+            );
+            try {
+                session = stripeService.createCheckoutSession(
+                        res.amountMinor(),
+                        res.currency(),
+                        res.companyName() + " — " + res.description(),
+                        res.customerEmail(),
+                        String.valueOf(res.paymentId()),
+                        successUrl,
+                        cancelUrl,
+                        metadata
+                );
+            } finally {
+                PaymentGatewayContext.clear();
+            }
+        } catch (RuntimeException | Error ex) {
+            deleteUnconfirmedReservation(res.paymentId());
+            throw ex;
         }
 
-        String baseUrl = helper.firstNonBlank(appProperties.getMail().getFrontendBaseUrl(), "http://localhost:5173")
-                .replaceAll("/+$", "");
-        String successUrl = baseUrl + "/client/billing?tab=invoices&stripe_status=success&paymentId=" + saved.getId();
-        String cancelUrl = baseUrl + "/client/billing?tab=invoices&stripe_status=cancelled&paymentId=" + saved.getId();
-
-        StripeCheckoutSessionResult session = stripeService.createCheckoutSession(
-                amountMinor,
-                ctx.currency(),
-                resolveCompanyName() + " — " + buildPaymentDescription(ctx),
-                currentUser.getEmail(),
-                String.valueOf(saved.getId()),
-                successUrl,
-                cancelUrl,
-                metadata
-        );
-
-        saved.setStripeCheckoutSessionId(session.sessionId());
-        saved.setReferenceNumber(session.sessionId());
-        if (session.paymentIntentId() != null && !session.paymentIntentId().isBlank()) {
-            saved.setStripePaymentIntentId(session.paymentIntentId());
-        }
-        paymentRepository.save(saved);
-
-        helper.audit("STRIPE_SESSION_CREATED", "PAYMENT", saved.getId(), ipAddress);
+        // Phase C: Save Stripe session ID
+        String finalStatus = tx().execute(status -> {
+            Payment saved = paymentRepository.findLockedById(res.paymentId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Reserved Stripe payment record missing."));
+            saved.setStripeCheckoutSessionId(session.sessionId());
+            saved.setReferenceNumber(session.sessionId());
+            if (session.paymentIntentId() != null && !session.paymentIntentId().isBlank()) {
+                saved.setStripePaymentIntentId(session.paymentIntentId());
+            }
+            Payment updated = paymentRepository.save(saved);
+            helper.audit("STRIPE_SESSION_CREATED", "PAYMENT", updated.getId(), ipAddress);
+            return updated.getStatus();
+        });
 
         return new CreateStripeCheckoutResponse(
-                saved.getId(),
-                saved.getReceiptNumber(),
-                ctx.invoice() != null ? ctx.invoice().getId() : null,
-                ctx.invoice() != null ? ctx.invoice().getInvoiceNumber() : "Direct / Advance Payment",
+                res.paymentId(),
+                res.receiptNumber(),
+                res.invoiceId(),
+                res.invoiceNumber(),
                 session.sessionId(),
                 session.checkoutUrl(),
                 stripeProperties.getPublishableKey(),
-                amountMinor,
-                ctx.payableAmount(),
-                ctx.currency(),
-                saved.getStatus()
+                res.amountMinor(),
+                res.payableAmount(),
+                res.currency(),
+                finalStatus
         );
+    }
+
+    private void deleteUnconfirmedReservation(Long paymentId) {
+        if (paymentId == null) {
+            return;
+        }
+        try {
+            requiresNewTx().executeWithoutResult(status -> paymentRepository.findById(paymentId).ifPresent(p -> {
+                if ("PENDING".equalsIgnoreCase(p.getStatus())
+                        && p.getRazorpayOrderId() == null
+                        && p.getStripeCheckoutSessionId() == null) {
+                    paymentRepository.delete(p);
+                }
+            }));
+        } catch (Exception ignored) {
+            // Preserve original gateway exception
+        }
     }
 
     @Override
@@ -301,8 +429,7 @@ public class PaymentServiceImpl implements PaymentService {
             throw new BusinessRuleException("PAYMENT_FAILED", payment.getFailureReason());
         }
 
-        if (!"captured".equalsIgnoreCase(snapshot.status())
-                && !"authorized".equalsIgnoreCase(snapshot.status())) {
+        if (!"captured".equalsIgnoreCase(snapshot.status())) {
             payment.setRazorpayPaymentId(requestedPaymentId);
             payment.setStatus("PENDING");
             paymentRepository.save(payment);
@@ -346,7 +473,6 @@ public class PaymentServiceImpl implements PaymentService {
     }
 
     @Override
-    @Transactional
     public Map<String, String> handleRazorpayWebhook(String rawPayload, String signature, String eventIdHeader) {
         if (!razorpayService.verifyWebhookSignature(rawPayload, signature)) {
             throw new ForbiddenException("Invalid Razorpay webhook signature.");
@@ -365,23 +491,30 @@ public class PaymentServiceImpl implements PaymentService {
                 helper.firstNonBlank(root.path("id").asText(""), HashUtils.sha256Hex(rawPayload))
         );
 
-        PaymentWebhookEvent existing = webhookRepository.findByRazorpayEventId(eventId).orElse(null);
-        if (existing != null && existing.isProcessed()) {
+        PaymentWebhookEvent eventRecord = claimWebhookEvent("RAZORPAY", eventId, eventType, rawPayload);
+        if (eventRecord == null) {
             return Map.of("status", "already_processed", "eventId", eventId);
         }
 
-        PaymentWebhookEvent eventRecord = existing != null ? existing : new PaymentWebhookEvent();
-        eventRecord.setRazorpayEventId(eventId);
-        eventRecord.setEventType(eventType.isEmpty() ? "unknown" : eventType);
-        eventRecord.setPayload(rawPayload);
-        eventRecord.setReceivedAt(Instant.now());
-        eventRecord = webhookRepository.save(eventRecord);
-
-        return settleAndRespondWebhookEvent(eventRecord, root);
+        try {
+            tx().executeWithoutResult(status -> {
+                PaymentWebhookEvent managed = webhookRepository.findById(eventRecord.getId()).orElse(eventRecord);
+                processWebhookEvent(managed.getEventType(), root);
+                managed.setProcessed(true);
+                managed.setProcessingError(null);
+                managed.setProcessedAt(Instant.now());
+                webhookRepository.save(managed);
+            });
+            return Map.of("status", "processed", "eventId", eventId);
+        } catch (Exception ex) {
+            log.error("Webhook processing error eventId={} type={}: {}",
+                    eventId, eventRecord.getEventType(), ex.getMessage());
+            recordWebhookFailureInNewTx(eventRecord.getId(), ex.getMessage());
+            throw ex;
+        }
     }
 
     @Override
-    @Transactional
     public Map<String, String> handleStripeWebhook(String rawPayload, String signatureHeader) {
         StripeVerifiedEvent verified = stripeService.verifyAndConstructWebhookEvent(rawPayload, signatureHeader);
 
@@ -393,154 +526,323 @@ public class PaymentServiceImpl implements PaymentService {
         }
 
         String eventId = helper.firstNonBlank(verified.eventId(), HashUtils.sha256Hex(rawPayload));
-        PaymentWebhookEvent existing = webhookRepository.findByStripeEventId(eventId).orElse(null);
-        if (existing != null && existing.isProcessed()) {
+        String eventType = helper.firstNonBlank(verified.eventType(), "unknown");
+        PaymentWebhookEvent eventRecord = claimWebhookEvent("STRIPE", eventId, eventType, rawPayload);
+        if (eventRecord == null) {
             return Map.of("status", "already_processed", "eventId", eventId);
         }
 
-        PaymentWebhookEvent eventRecord = existing != null ? existing : new PaymentWebhookEvent();
-        eventRecord.setProvider("STRIPE");
-        eventRecord.setStripeEventId(eventId);
-        eventRecord.setEventType(helper.firstNonBlank(verified.eventType(), "unknown"));
-        eventRecord.setPayload(rawPayload);
-        eventRecord.setReceivedAt(Instant.now());
-        eventRecord = webhookRepository.save(eventRecord);
-
         try {
-            processStripeWebhookEvent(eventRecord.getEventType(), root);
-            eventRecord.setProcessed(true);
-            eventRecord.setProcessingError(null);
-            eventRecord.setProcessedAt(Instant.now());
-            webhookRepository.save(eventRecord);
+            tx().executeWithoutResult(status -> {
+                PaymentWebhookEvent managed = webhookRepository.findById(eventRecord.getId()).orElse(eventRecord);
+                processStripeWebhookEvent(managed.getEventType(), root);
+                managed.setProcessed(true);
+                managed.setProcessingError(null);
+                managed.setProcessedAt(Instant.now());
+                webhookRepository.save(managed);
+            });
             return Map.of("status", "processed", "eventId", eventId);
         } catch (Exception ex) {
             log.error("Stripe webhook processing error eventId={} type={}: {}",
                     eventId, eventRecord.getEventType(), ex.getMessage());
-            eventRecord.setProcessed(false);
-            eventRecord.setProcessingError(truncate(ex.getMessage(), 480));
-            webhookRepository.save(eventRecord);
+            recordWebhookFailureInNewTx(eventRecord.getId(), ex.getMessage());
             throw ex;
         }
     }
 
-    private Map<String, String> settleAndRespondWebhookEvent(PaymentWebhookEvent eventRecord, JsonNode root) {
+    private PaymentWebhookEvent claimWebhookEvent(String provider, String eventId, String eventType, String rawPayload) {
         try {
-            processWebhookEvent(eventRecord.getEventType(), root);
-            eventRecord.setProcessed(true);
-            eventRecord.setProcessingError(null);
-            eventRecord.setProcessedAt(Instant.now());
-            webhookRepository.save(eventRecord);
-            return Map.of("status", "processed", "eventId", eventRecord.getRazorpayEventId());
-        } catch (Exception ex) {
-            log.error("Webhook processing error eventId={} type={}: {}",
-                    eventRecord.getRazorpayEventId(), eventRecord.getEventType(), ex.getMessage());
-            eventRecord.setProcessed(false);
-            eventRecord.setProcessingError(truncate(ex.getMessage(), 480));
-            webhookRepository.save(eventRecord);
+            return requiresNewTx().execute(status -> {
+                PaymentWebhookEvent existing = "STRIPE".equals(provider)
+                        ? webhookRepository.findByStripeEventId(eventId).orElse(null)
+                        : webhookRepository.findByRazorpayEventId(eventId).orElse(null);
+                if (existing != null && existing.isProcessed()) {
+                    return null;
+                }
+                PaymentWebhookEvent record = existing != null ? existing : new PaymentWebhookEvent();
+                record.setProvider(provider);
+                if ("STRIPE".equals(provider)) {
+                    record.setStripeEventId(eventId);
+                } else {
+                    record.setRazorpayEventId(eventId);
+                }
+                record.setEventType(eventType == null || eventType.isBlank() ? "unknown" : eventType);
+                record.setPayload(rawPayload);
+                record.setReceivedAt(Instant.now());
+                return webhookRepository.saveAndFlush(record);
+            });
+        } catch (DataIntegrityViolationException ex) {
+            for (int i = 0; i < 10; i++) {
+                PaymentWebhookEvent existing = requiresNewTx().execute(status -> "STRIPE".equals(provider)
+                        ? webhookRepository.findByStripeEventId(eventId).orElse(null)
+                        : webhookRepository.findByRazorpayEventId(eventId).orElse(null));
+                if (existing != null && existing.isProcessed()) {
+                    return null;
+                }
+                try {
+                    Thread.sleep(40L);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+            throw new DuplicateResourceException("Webhook event " + eventId + " is currently being processed.");
+        }
+    }
+
+    private void recordWebhookFailureInNewTx(Long eventRecordId, String errorMessage) {
+        if (eventRecordId == null) {
+            return;
+        }
+        try {
+            requiresNewTx().executeWithoutResult(status -> webhookRepository.findById(eventRecordId).ifPresent(rec -> {
+                rec.setProcessed(false);
+                rec.setProcessingError(truncate(errorMessage, 480));
+                webhookRepository.save(rec);
+            }));
+        } catch (Exception ignored) {
+            // Preserve original exception
+        }
+    }
+
+    private record RefundPrep(
+            Long refundRecordId,
+            boolean isStripe,
+            String gatewayPaymentRef,
+            long amountMinor,
+            BigDecimal requestedAmount,
+            String reason,
+            String idempotencyKey
+    ) {
+    }
+
+    @Override
+    public PaymentStatusResponse refundPayment(Long paymentId, RefundPaymentRequest request, String ipAddress) {
+        String callerKey = PaymentGatewayContext.getIdempotencyKey();
+
+        // Phase A: Lock Payment, validate remaining refundable, commit INITIATED refund record
+        RefundPrep prep = tx().execute(status -> {
+            Payment payment = paymentRepository.findLockedById(paymentId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Payment not found."));
+
+            String provider = payment.getGatewayProvider() != null
+                    ? payment.getGatewayProvider().trim().toUpperCase(Locale.ROOT)
+                    : "";
+            boolean isRazorpay = "RAZORPAY".equals(provider)
+                    && payment.getRazorpayPaymentId() != null
+                    && !payment.getRazorpayPaymentId().isBlank();
+            boolean isStripe = "STRIPE".equals(provider)
+                    && payment.getStripePaymentIntentId() != null
+                    && !payment.getStripePaymentIntentId().isBlank();
+            if (!isRazorpay && !isStripe) {
+                throw new BusinessRuleException(
+                        "REFUND_NOT_SUPPORTED",
+                        "Only settled Razorpay or Stripe online payments with a gateway transaction reference can be refunded."
+                );
+            }
+            String currentStatus = payment.getStatus() != null ? payment.getStatus().toUpperCase() : "";
+            if (!"SETTLED".equals(currentStatus) && !"RECONCILED".equals(currentStatus)
+                    && !"PARTIALLY_REFUNDED".equals(currentStatus)) {
+                throw new BusinessRuleException(
+                        "PAYMENT_NOT_REFUNDABLE",
+                        "Only settled or partially refunded payments can be refunded."
+                );
+            }
+
+            BigDecimal alreadyRefunded = payment.getRefundedAmount() != null
+                    ? payment.getRefundedAmount().setScale(2, RoundingMode.HALF_UP)
+                    : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+            BigDecimal remainingRefundable = payment.getAmount().subtract(alreadyRefunded).setScale(2, RoundingMode.HALF_UP);
+            if (remainingRefundable.compareTo(BigDecimal.ZERO) <= 0) {
+                throw new BusinessRuleException("ALREADY_REFUNDED", "This payment has already been refunded in full.");
+            }
+
+            BigDecimal requestedAmount = request != null && request.amount() != null
+                    ? request.amount().setScale(2, RoundingMode.HALF_UP)
+                    : remainingRefundable;
+            if (requestedAmount.compareTo(BigDecimal.ZERO) <= 0) {
+                throw new BusinessRuleException("INVALID_REFUND_AMOUNT", "Refund amount must be greater than zero.");
+            }
+            if (requestedAmount.compareTo(remainingRefundable) > 0) {
+                throw new BusinessRuleException(
+                        "REFUND_EXCEEDS_BALANCE",
+                        "Refund amount (" + requestedAmount + ") exceeds remaining refundable amount (" + remainingRefundable + ")."
+                );
+            }
+
+            long amountMinor = toMinorUnits(requestedAmount, payment.getCurrency());
+            String reason = request != null ? helper.trimToNull(request.reason()) : null;
+            User actor = helper.getCurrentActorOrNull();
+            String refundIdempKey = (callerKey != null && !callerKey.isBlank())
+                    ? callerKey
+                    : "REFUND-" + paymentId + "-" + UUID.randomUUID();
+
+            PaymentRefund refund = new PaymentRefund();
+            refund.setPayment(payment);
+            refund.setAmount(requestedAmount);
+            refund.setAmountInPaise(amountMinor);
+            refund.setCurrency(payment.getCurrency());
+            refund.setStatus("INITIATED");
+            refund.setReason(reason);
+            refund.setIdempotencyKey(refundIdempKey);
+            refund.setInitiatedByUserId(actor != null ? actor.getId() : null);
+            PaymentRefund saved = refundRepository.save(refund);
+
+            return new RefundPrep(
+                    saved.getId(),
+                    isStripe,
+                    isStripe ? payment.getStripePaymentIntentId() : payment.getRazorpayPaymentId(),
+                    amountMinor,
+                    requestedAmount,
+                    reason,
+                    refundIdempKey
+            );
+        });
+
+        // Phase B: Execute gateway refund outside DB lock
+        String gatewayRefundId;
+        String gatewayRefundStatus;
+        try {
+            PaymentGatewayContext.setIdempotencyKey(prep.idempotencyKey());
+            try {
+                if (prep.isStripe()) {
+                    StripeRefundResult stripeRefund = stripeService.createRefund(
+                            prep.gatewayPaymentRef(),
+                            prep.amountMinor(),
+                            prep.reason()
+                    );
+                    gatewayRefundId = stripeRefund.stripeRefundId();
+                    gatewayRefundStatus = helper.firstNonBlank(stripeRefund.status(), "succeeded").toUpperCase();
+                } else {
+                    RazorpayRefundResult refundResult = razorpayService.createRefund(
+                            prep.gatewayPaymentRef(),
+                            prep.amountMinor(),
+                            prep.reason()
+                    );
+                    gatewayRefundId = refundResult.razorpayRefundId();
+                    gatewayRefundStatus = helper.firstNonBlank(refundResult.status(), "processed").toUpperCase();
+                }
+            } finally {
+                PaymentGatewayContext.clear();
+            }
+        } catch (RuntimeException | Error ex) {
+            markRefundFailedInNewTx(prep.refundRecordId());
             throw ex;
+        }
+
+        // Phase C: Finalize refund record, payment balance, invoice & ledger
+        return tx().execute(status -> {
+            Payment payment = paymentRepository.findLockedById(paymentId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Payment not found."));
+            PaymentRefund refund = refundRepository.findById(prep.refundRecordId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Initiated refund record not found."));
+
+            if (prep.isStripe()) {
+                refund.setStripeRefundId(gatewayRefundId);
+            } else {
+                refund.setRazorpayRefundId(gatewayRefundId);
+            }
+            refund.setStatus(gatewayRefundStatus);
+            PaymentRefund savedRefund = refundRepository.save(refund);
+
+            recalculateRefundAndInvoiceState(payment);
+            String refundKey = prep.isStripe() && savedRefund.getStripeRefundId() != null
+                    ? "STR-" + savedRefund.getStripeRefundId()
+                    : savedRefund.getRazorpayRefundId() != null
+                            ? "RP-" + savedRefund.getRazorpayRefundId()
+                            : "REF-" + savedRefund.getId();
+            financeIntegrationService.onPaymentRefunded(payment, prep.requestedAmount(), prep.reason(), refundKey);
+            helper.audit("PAYMENT_REFUNDED", "PAYMENT", payment.getId(), ipAddress);
+
+            Invoice invoice = payment.getInvoice();
+            notificationService.notifyOrganizationClients(
+                    payment.getOrganization().getId(),
+                    "Payment refund initiated — " + payment.getReceiptNumber(),
+                    "Refund of " + payment.getCurrency() + " " + prep.requestedAmount()
+                            + " for payment " + payment.getReceiptNumber() + " has been processed.",
+                    "BILLING",
+                    NotificationSeverity.INFO,
+                    invoice != null ? "INVOICE" : "PAYMENT",
+                    invoice != null ? invoice.getId() : payment.getId(),
+                    "/client/billing?tab=invoices",
+                    "View billing"
+            );
+
+            return toStatusResponse(payment);
+        });
+    }
+
+    private void markRefundFailedInNewTx(Long refundRecordId) {
+        if (refundRecordId == null) {
+            return;
+        }
+        try {
+            requiresNewTx().executeWithoutResult(status -> refundRepository.findById(refundRecordId).ifPresent(r -> {
+                r.setStatus("FAILED");
+                r.setIdempotencyKey(null);
+                refundRepository.save(r);
+            }));
+        } catch (Exception ignored) {
+            // Preserve original exception
         }
     }
 
     @Override
     @Transactional
-    public PaymentStatusResponse refundPayment(Long paymentId, RefundPaymentRequest request, String ipAddress) {
+    public PaymentStatusResponse cancelPendingPayment(Long paymentId, String ipAddress) {
         Payment payment = paymentRepository.findLockedById(paymentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Payment not found."));
-
-        String provider = payment.getGatewayProvider() != null
-                ? payment.getGatewayProvider().trim().toUpperCase(Locale.ROOT)
-                : "";
-        boolean isRazorpay = "RAZORPAY".equals(provider)
-                && payment.getRazorpayPaymentId() != null
-                && !payment.getRazorpayPaymentId().isBlank();
-        boolean isStripe = "STRIPE".equals(provider)
-                && payment.getStripePaymentIntentId() != null
-                && !payment.getStripePaymentIntentId().isBlank();
-        if (!isRazorpay && !isStripe) {
-            throw new BusinessRuleException(
-                    "REFUND_NOT_SUPPORTED",
-                    "Only settled Razorpay or Stripe online payments with a gateway transaction reference can be refunded."
-            );
+        enforcePaymentReadOrOwnerAccess(payment, false);
+        if ("PENDING".equalsIgnoreCase(payment.getStatus())) {
+            payment.setStatus("CANCELLED");
+            payment.setFailureReason("Cancelled by user before payment completion.");
+            paymentRepository.save(payment);
+            helper.audit("GATEWAY_PAYMENT_CANCELLED", "PAYMENT", payment.getId(), ipAddress);
         }
-        String currentStatus = payment.getStatus() != null ? payment.getStatus().toUpperCase() : "";
-        if (!"SETTLED".equals(currentStatus) && !"RECONCILED".equals(currentStatus)
-                && !"PARTIALLY_REFUNDED".equals(currentStatus)) {
-            throw new BusinessRuleException(
-                    "PAYMENT_NOT_REFUNDABLE",
-                    "Only settled or partially refunded payments can be refunded."
-            );
-        }
-
-        BigDecimal alreadyRefunded = payment.getRefundedAmount() != null
-                ? payment.getRefundedAmount().setScale(2, RoundingMode.HALF_UP)
-                : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
-        BigDecimal remainingRefundable = payment.getAmount().subtract(alreadyRefunded).setScale(2, RoundingMode.HALF_UP);
-        if (remainingRefundable.compareTo(BigDecimal.ZERO) <= 0) {
-            throw new BusinessRuleException("ALREADY_REFUNDED", "This payment has already been refunded in full.");
-        }
-
-        BigDecimal requestedAmount = request != null && request.amount() != null
-                ? request.amount().setScale(2, RoundingMode.HALF_UP)
-                : remainingRefundable;
-        if (requestedAmount.compareTo(BigDecimal.ZERO) <= 0) {
-            throw new BusinessRuleException("INVALID_REFUND_AMOUNT", "Refund amount must be greater than zero.");
-        }
-        if (requestedAmount.compareTo(remainingRefundable) > 0) {
-            throw new BusinessRuleException(
-                    "REFUND_EXCEEDS_BALANCE",
-                    "Refund amount (" + requestedAmount + ") exceeds remaining refundable amount (" + remainingRefundable + ")."
-            );
-        }
-
-        long amountMinor = toMinorUnits(requestedAmount, payment.getCurrency());
-        String reason = request != null ? helper.trimToNull(request.reason()) : null;
-
-        User actor = helper.getCurrentActorOrNull();
-        PaymentRefund refund = new PaymentRefund();
-        refund.setPayment(payment);
-        refund.setAmount(requestedAmount);
-        refund.setAmountInPaise(amountMinor);
-        refund.setCurrency(payment.getCurrency());
-        refund.setReason(reason);
-        refund.setInitiatedByUserId(actor != null ? actor.getId() : null);
-
-        if (isStripe) {
-            StripeRefundResult stripeRefund = stripeService.createRefund(
-                    payment.getStripePaymentIntentId(),
-                    amountMinor,
-                    reason
-            );
-            refund.setStripeRefundId(stripeRefund.stripeRefundId());
-            refund.setStatus(helper.firstNonBlank(stripeRefund.status(), "succeeded").toUpperCase());
-        } else {
-            RazorpayRefundResult refundResult = razorpayService.createRefund(
-                    payment.getRazorpayPaymentId(),
-                    amountMinor,
-                    reason
-            );
-            refund.setRazorpayRefundId(refundResult.razorpayRefundId());
-            refund.setStatus(helper.firstNonBlank(refundResult.status(), "processed").toUpperCase());
-        }
-        refundRepository.save(refund);
-
-        recalculateRefundAndInvoiceState(payment);
-        helper.audit("PAYMENT_REFUNDED", "PAYMENT", payment.getId(), ipAddress);
-
-        Invoice invoice = payment.getInvoice();
-        notificationService.notifyOrganizationClients(
-                payment.getOrganization().getId(),
-                "Payment refund initiated — " + payment.getReceiptNumber(),
-                "Refund of " + payment.getCurrency() + " " + requestedAmount
-                        + " for payment " + payment.getReceiptNumber() + " has been processed.",
-                "BILLING",
-                NotificationSeverity.INFO,
-                invoice != null ? "INVOICE" : "PAYMENT",
-                invoice != null ? invoice.getId() : payment.getId(),
-                "/client/billing?tab=invoices",
-                "View billing"
-        );
-
         return toStatusResponse(payment);
+    }
+
+    @Override
+    @Scheduled(fixedDelay = 900_000L, initialDelay = 120_000L)
+    public void reconcileStalePendingPayments() {
+        Instant expireCutoff = Instant.now().minusSeconds(1800);
+        Instant checkCutoff = Instant.now().minusSeconds(900);
+        List<Payment> stale = paymentRepository.findStalePendingPayments(checkCutoff);
+        for (Payment candidate : stale) {
+            try {
+                tx().executeWithoutResult(status -> {
+                    Payment p = paymentRepository.findLockedById(candidate.getId()).orElse(null);
+                    if (p == null || !"PENDING".equalsIgnoreCase(p.getStatus())) {
+                        return;
+                    }
+                    if ("RAZORPAY".equalsIgnoreCase(p.getGatewayProvider())
+                            && p.getRazorpayPaymentId() != null
+                            && !p.getRazorpayPaymentId().isBlank()
+                            && razorpayProperties.isConfigured()) {
+                        RazorpayPaymentSnapshot snap = razorpayService.fetchPayment(p.getRazorpayPaymentId());
+                        if ("captured".equalsIgnoreCase(snap.status())) {
+                            settleGatewayPayment(p, p.getRazorpayPaymentId(), snap.method(), true,
+                                    "Gateway Reconciler", "scheduler");
+                            return;
+                        }
+                        if ("failed".equalsIgnoreCase(snap.status())) {
+                            markPaymentFailed(p, helper.firstNonBlank(snap.failureReason(), "Expired/failed at Razorpay."),
+                                    "GATEWAY_RECONCILE_FAILED");
+                            return;
+                        }
+                    }
+                    if (p.getCreatedAt() != null && p.getCreatedAt().isBefore(expireCutoff)) {
+                        p.setStatus("EXPIRED");
+                        p.setFailureReason("Checkout session expired before gateway confirmation.");
+                        paymentRepository.save(p);
+                        helper.audit("GATEWAY_SESSION_EXPIRED", "PAYMENT", p.getId(), "scheduler");
+                    }
+                });
+            } catch (Exception ex) {
+                log.warn("Stale pending reconciliation skipped for paymentId={}: {}",
+                        candidate.getId(), ex.getMessage());
+            }
+        }
     }
 
     @Override
@@ -548,12 +850,7 @@ public class PaymentServiceImpl implements PaymentService {
     public AdminPaymentsSummaryDto getAdminPaymentsSummary() {
         PaymentListResponse list = billingService.listPayments(null, null, null, null, 1, 1);
         BillingSummaryDto s = list.summary();
-        BigDecimal totalCollected = paymentRepository.findAll().stream()
-                .filter(p -> isSettledOrRefundedStatus(p.getStatus()))
-                .map(p -> p.getAmount()
-                        .subtract(p.getRefundedAmount() != null ? p.getRefundedAmount() : BigDecimal.ZERO)
-                        .max(BigDecimal.ZERO))
-                .reduce(BigDecimal.ZERO, BigDecimal::add)
+        BigDecimal totalCollected = paymentRepository.sumNetCollectedSettledPayments()
                 .setScale(2, RoundingMode.HALF_UP);
         return new AdminPaymentsSummaryDto(
                 s.currency(),
@@ -674,8 +971,10 @@ public class PaymentServiceImpl implements PaymentService {
                         refund.setAmount(BigDecimal.valueOf(refundPaise, 2));
                         refund.setCurrency(payment.getCurrency());
                         refund.setStatus(rpStatus);
-                        refundRepository.save(refund);
+                        PaymentRefund savedRefund = refundRepository.save(refund);
                         recalculateRefundAndInvoiceState(payment);
+                        String refundKey = rpRefundId != null ? "RP-" + rpRefundId : "REF-" + savedRefund.getId();
+                        financeIntegrationService.onPaymentRefunded(payment, savedRefund.getAmount(), savedRefund.getReason(), refundKey);
                         helper.audit("RAZORPAY_WEBHOOK_REFUND", "PAYMENT", payment.getId(), "webhook");
                     });
                 }
@@ -712,6 +1011,14 @@ public class PaymentServiceImpl implements PaymentService {
                     throw new BusinessRuleException(
                             "AMOUNT_MISMATCH",
                             "Stripe Checkout session amount does not match authorized order amount."
+                    );
+                }
+                String sessionCurrency = textOrNull(dataObject, "currency");
+                if (sessionCurrency != null && payment.getCurrency() != null
+                        && !payment.getCurrency().equalsIgnoreCase(sessionCurrency)) {
+                    throw new BusinessRuleException(
+                            "CURRENCY_MISMATCH",
+                            "Stripe Checkout session currency does not match authorized order currency."
                     );
                 }
 
@@ -754,6 +1061,14 @@ public class PaymentServiceImpl implements PaymentService {
                     throw new BusinessRuleException(
                             "AMOUNT_MISMATCH",
                             "Stripe PaymentIntent amount does not match authorized order amount."
+                    );
+                }
+                String piCurrency = textOrNull(dataObject, "currency");
+                if (piCurrency != null && payment.getCurrency() != null
+                        && !payment.getCurrency().equalsIgnoreCase(piCurrency)) {
+                    throw new BusinessRuleException(
+                            "CURRENCY_MISMATCH",
+                            "Stripe PaymentIntent currency does not match authorized order currency."
                     );
                 }
                 if (!isSettledOrRefundedStatus(payment.getStatus())) {
@@ -861,8 +1176,10 @@ public class PaymentServiceImpl implements PaymentService {
         if (reason != null) {
             refund.setReason(reason);
         }
-        refundRepository.save(refund);
+        PaymentRefund savedRefund = refundRepository.save(refund);
         recalculateRefundAndInvoiceState(payment);
+        String refundKey = stripeRefundId != null ? "STR-" + stripeRefundId : "REF-" + savedRefund.getId();
+        financeIntegrationService.onPaymentRefunded(payment, savedRefund.getAmount(), reason, refundKey);
         helper.audit("STRIPE_WEBHOOK_REFUND", "PAYMENT", payment.getId(), "webhook");
     }
 
@@ -935,6 +1252,7 @@ public class PaymentServiceImpl implements PaymentService {
         BigDecimal balanceDue = invoice != null
                 ? billingService.recalculateInvoiceSettlement(invoice)
                 : BigDecimal.ZERO;
+        financeIntegrationService.onClientPaymentSettled(saved);
 
         helper.audit(auditAction, "PAYMENT", saved.getId(), ipAddress);
 
@@ -1133,6 +1451,15 @@ public class PaymentServiceImpl implements PaymentService {
                 throw new BusinessRuleException(
                         "OVERPAYMENT_REJECTED",
                         "Payment amount (" + payableAmount + ") exceeds remaining balance due (" + balanceDue + ")."
+                );
+            }
+            BigDecimal openPending = paymentRepository.sumPendingAmountByInvoiceId(invoice.getId());
+            BigDecimal unreservedBalance = balanceDue.subtract(
+                    openPending != null ? openPending : BigDecimal.ZERO).max(BigDecimal.ZERO);
+            if (payableAmount.compareTo(unreservedBalance) > 0) {
+                throw new BusinessRuleException(
+                        "PENDING_ORDER_ALREADY_OPEN",
+                        "An active online payment session (" + openPending + ") is already pending for this invoice. Please complete or cancel it first."
                 );
             }
             String currency = helper.firstNonBlank(invoice.getCurrency(), "INR").toUpperCase(Locale.ROOT);

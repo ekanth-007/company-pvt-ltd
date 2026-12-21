@@ -131,10 +131,14 @@ function normalizeListPayload(
           : [];
 
   const pageSize = Number(
-    data.pagination?.pageSize ?? data.size ?? params.pageSize ?? defaultPageSize
+    data.pagination?.pageSize ?? data.pageSize ?? data.size ?? params.pageSize ?? defaultPageSize
   );
   const totalItems = Number(
-    data.pagination?.totalItems ?? data.totalElements ?? data.total ?? rawItems.length
+    data.pagination?.totalItems ??
+      data.totalItems ??
+      data.totalElements ??
+      data.total ??
+      rawItems.length
   );
   const totalPages = Math.max(
     1,
@@ -148,7 +152,9 @@ function normalizeListPayload(
     Math.max(
       1,
       Number(
-        data.pagination?.page ?? (data.number !== undefined ? data.number + 1 : (params.page ?? 1))
+        data.pagination?.page ??
+          data.page ??
+          (data.number !== undefined ? data.number + 1 : (params.page ?? 1))
       )
     ),
     totalPages
@@ -466,6 +472,29 @@ export async function registerDocumentMetadata(payload) {
 }
 
 /**
+ * Upload an actual file multipart payload and persist deliverable metadata on backend.
+ */
+export async function uploadDocumentFile(formData) {
+  const { documentsEndpoint } = getProjectsConfig();
+  if (!documentsEndpoint) {
+    throw createApiContractPendingError('Documents Library', PROJECTS_ENV_KEYS.documents);
+  }
+
+  const response = await http.post(`${documentsEndpoint}/upload`, formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+  const data = response?.data && typeof response.data === 'object' ? response.data : {};
+  const item = data.item || data.data || data;
+  return {
+    item: {
+      ...item,
+      visibilityScope: normalizeVisibilityScope(item.visibilityScope),
+    },
+    mode: 'api',
+  };
+}
+
+/**
  * Resolve a backend-authorized document download action.
  * Never bypasses missing backend authorization capabilities.
  */
@@ -516,4 +545,25 @@ export async function deleteDocument(id) {
 
   const response = await http.delete(`${documentsEndpoint}/${encodeURIComponent(safeId)}`);
   return { message: response?.data?.message || 'Document deleted.' };
+}
+
+export async function toggleDocumentVisibility(id, visibilityScope) {
+  const { documentsEndpoint } = getProjectsConfig();
+  const safeId = String(id || '').trim();
+  if (!documentsEndpoint) {
+    throw createApiContractPendingError('Documents Library', PROJECTS_ENV_KEYS.documents);
+  }
+
+  const response = await http.patch(`${documentsEndpoint}/${encodeURIComponent(safeId)}/visibility`, {
+    visibilityScope: normalizeVisibilityScope(visibilityScope),
+  });
+  const data = response?.data && typeof response.data === 'object' ? response.data : {};
+  const item = data.item || data.data || data;
+  return {
+    item: {
+      ...item,
+      visibilityScope: normalizeVisibilityScope(item.visibilityScope || visibilityScope),
+    },
+    mode: 'api',
+  };
 }

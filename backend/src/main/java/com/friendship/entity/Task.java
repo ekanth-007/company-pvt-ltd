@@ -65,6 +65,26 @@ public class Task extends BaseAuditEntity {
     @Column(name = "blocked_reason", columnDefinition = "TEXT")
     private String blockedReason;
 
+    @Column(name = "progress_percent", nullable = false)
+    private int progressPercent = 0;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "created_by_id")
+    private User createdBy;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "reviewer_id")
+    private User reviewer;
+
+    @Column(name = "submitted_at")
+    private Instant submittedAt;
+
+    @Column(name = "reviewed_at")
+    private Instant reviewedAt;
+
+    @Column(name = "review_feedback", columnDefinition = "TEXT")
+    private String reviewFeedback;
+
     @Column(name = "deleted_at")
     private Instant deletedAt;
 }

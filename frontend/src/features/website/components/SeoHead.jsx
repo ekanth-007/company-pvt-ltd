@@ -15,6 +15,18 @@ function upsertMetaTag(attributeName, attributeValue, content) {
   meta.setAttribute('content', content);
 }
 
+function upsertLinkTag(rel, href) {
+  if (typeof document === 'undefined' || !href) return;
+
+  let link = document.head.querySelector(`link[rel="${rel}"]`);
+  if (!link) {
+    link = document.createElement('link');
+    link.setAttribute('rel', rel);
+    document.head.appendChild(link);
+  }
+  link.setAttribute('href', href);
+}
+
 /**
  * Lightweight head metadata helper for public website routes.
  * Sets document.title (`<Title> | Friendship`), meta description, and Open Graph tags.
@@ -35,8 +47,11 @@ export function SeoHead({ title, description, ogType = 'website' }) {
 
     upsertMetaTag('property', 'og:title', fullTitle);
     upsertMetaTag('property', 'og:type', ogType);
+    upsertMetaTag('property', 'og:url', window.location.href);
     upsertMetaTag('name', 'twitter:card', 'summary');
     upsertMetaTag('name', 'twitter:title', fullTitle);
+    upsertMetaTag('name', 'twitter:url', window.location.href);
+    upsertLinkTag('canonical', window.location.origin + window.location.pathname);
   }, [title, description, ogType]);
 
   return null;

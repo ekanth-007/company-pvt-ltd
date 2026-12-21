@@ -17,13 +17,16 @@ import {
 } from '@/components/ui/Dialog';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
+import { openAuthenticatedDownload } from '@/services/api/download';
 import { ClientBoundaryNotice } from '@/features/clientPortal/components/ClientBoundaryNotice';
+import { ClientProjectCollaborationPanel } from '@/features/clientPortal/components/ClientProjectCollaborationPanel';
 import { useClientProjectDetail } from '@/features/clientPortal/hooks/useClientPortalQueries';
 import {
   API_CONTRACT_PENDING_CODE,
   requestClientDocumentDownload,
 } from '@/features/clientPortal/services/clientPortalService';
 import {
+  formatProjectCurrency,
   formatProjectDate,
   formatProjectDateRange,
   getDocumentCategoryLabel,
@@ -53,7 +56,7 @@ export function ClientProjectDetailPage() {
     try {
       const result = await requestClientDocumentDownload(doc);
       if (result.downloadUrl) {
-        window.open(result.downloadUrl, '_blank', 'noopener,noreferrer');
+        await openAuthenticatedDownload(result.downloadUrl, result.fileName || doc.fileName);
         return;
       }
       toast({
@@ -195,6 +198,49 @@ export function ClientProjectDetailPage() {
               </p>
             </div>
           </div>
+
+          {project.budgetAmount != null || project.paidAmount != null ? (
+            <div className="grid grid-cols-1 gap-4 rounded-none border border-surface-border bg-surface-white p-4 sm:grid-cols-4">
+              <div>
+                <p className="text-xs font-medium text-ink-muted">Project Budget</p>
+                <p className="mt-1 text-base font-semibold text-navy-950">
+                  {project.budgetAmount != null
+                    ? formatProjectCurrency(project.budgetAmount, project.currency)
+                    : 'Not specified'}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs font-medium text-ink-muted">Advance / Paid</p>
+                <p className="mt-1 text-base font-semibold text-emerald-700">
+                  {formatProjectCurrency(project.paidAmount ?? 0, project.currency)}
+                </p>
+                {Number(project.advancePaidAmount) > 0 ? (
+                  <p className="mt-0.5 text-[11px] text-ink-muted">
+                    Advance: {formatProjectCurrency(project.advancePaidAmount, project.currency)}
+                  </p>
+                ) : null}
+              </div>
+              <div>
+                <p className="text-xs font-medium text-ink-muted">Remaining Balance</p>
+                <p
+                  className={`mt-1 text-base font-semibold ${
+                    Number(project.remainingAmount) > 0 ? 'text-amber-700' : 'text-navy-950'
+                  }`}
+                >
+                  {project.remainingAmount != null
+                    ? formatProjectCurrency(project.remainingAmount, project.currency)
+                    : '—'}
+                </p>
+              </div>
+              <div className="flex items-center justify-start sm:justify-end">
+                <Button variant={Number(project.remainingAmount) > 0 ? 'primary' : 'outline'} size="sm" asChild>
+                  <Link to={`/client/billing?tab=invoices&projectId=${project.id}`}>
+                    {Number(project.remainingAmount) > 0 ? 'Pay Remaining Balance' : 'View Billing & Receipts'}
+                  </Link>
+                </Button>
+              </div>
+            </div>
+          ) : null}
         </CardContent>
       </Card>
 
@@ -204,6 +250,7 @@ export function ClientProjectDetailPage() {
           <TabsTrigger value="deliverables">
             Shared Deliverables ({deliverables.length})
           </TabsTrigger>
+          <TabsTrigger value="collaboration">Feedback &amp; Messages</TabsTrigger>
         </TabsList>
 
         <TabsContent value="milestones">
@@ -341,6 +388,10 @@ export function ClientProjectDetailPage() {
               )}
             </CardContent>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="collaboration">
+          <ClientProjectCollaborationPanel project={project} />
         </TabsContent>
       </Tabs>
 

@@ -68,34 +68,20 @@ export function StructuralSectionGrid({
             const Icon = item.icon;
             return (
               <Card key={item.id || item.to} className="flex flex-col justify-between">
-                <div>
-                  <CardHeader className="space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex h-9 w-9 items-center justify-center rounded-md bg-brand-blue/10 text-brand-blue">
-                        {Icon ? <Icon className="h-4 w-4" aria-hidden="true" /> : null}
-                      </span>
-                      {item.category ? <Badge variant="neutral">{item.category}</Badge> : null}
-                    </div>
-                    <CardTitle>{item.label}</CardTitle>
-                    {item.description ? (
-                      <CardDescription>{item.description}</CardDescription>
-                    ) : null}
-                  </CardHeader>
-                  <CardContent className="space-y-2">
-                    <div className="rounded-md border border-dashed border-surface-border bg-surface-canvas/70 p-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-medium text-ink-muted">Data slot</span>
-                        <Badge variant="info">{item.apiStatus || 'API contract pending'}</Badge>
-                      </div>
-                      <div className="mt-2.5 space-y-1.5" aria-hidden="true">
-                        <Skeleton className="h-2.5 w-3/4" />
-                        <Skeleton className="h-2.5 w-1/2" />
-                      </div>
-                    </div>
-                  </CardContent>
-                </div>
+                <CardHeader className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-brand-blue/10 text-brand-blue">
+                      {Icon ? <Icon className="h-4 w-4" aria-hidden="true" /> : null}
+                    </span>
+                    {item.category ? <Badge variant="neutral">{item.category}</Badge> : null}
+                  </div>
+                  <CardTitle>{item.label}</CardTitle>
+                  {item.description ? (
+                    <CardDescription>{item.description}</CardDescription>
+                  ) : null}
+                </CardHeader>
                 <CardFooter className="justify-between">
-                  <Button variant="outline" size="sm" asChild className="w-full justify-between">
+                  <Button variant="outline" size="md" asChild className="w-full justify-between">
                     <Link to={item.to}>
                       <span>{actionLabel}</span>
                       <ArrowRight className="h-4 w-4" aria-hidden="true" />

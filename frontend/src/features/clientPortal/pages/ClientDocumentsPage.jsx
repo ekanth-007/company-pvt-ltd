@@ -26,6 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/Select';
+import { openAuthenticatedDownload } from '@/services/api/download';
 import { ClientBoundaryNotice } from '@/features/clientPortal/components/ClientBoundaryNotice';
 import { useClientDocuments } from '@/features/clientPortal/hooks/useClientPortalQueries';
 import {
@@ -81,7 +82,7 @@ export function ClientDocumentsPage() {
     try {
       const result = await requestClientDocumentDownload(doc);
       if (result.downloadUrl) {
-        window.open(result.downloadUrl, '_blank', 'noopener,noreferrer');
+        await openAuthenticatedDownload(result.downloadUrl, result.fileName || doc.fileName);
         return;
       }
       toast({

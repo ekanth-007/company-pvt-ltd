@@ -5,22 +5,22 @@ export default {
     extend: {
       colors: {
         navy: {
-          950: '#071B33',
-          800: '#123B63',
+          950: '#11120E',
+          800: '#29311A',
         },
         brand: {
-          blue: '#1769AA',
-          cyan: '#18B6D9',
-          teal: '#16A6A0',
+          blue: '#536414',
+          cyan: '#C5DC32',
+          teal: '#39742D',
         },
         surface: {
-          canvas: '#F5F8FC',
+          canvas: '#F7F8F3',
           white: '#FFFFFF',
-          border: '#E2E8F0',
+          border: '#E2E5DC',
         },
         ink: {
-          primary: '#15263A',
-          muted: '#64748B',
+          primary: '#1B1E17',
+          muted: '#666B60',
         },
         semantic: {
           canvas: 'var(--color-canvas)',
@@ -50,8 +50,8 @@ export default {
         ],
       },
       boxShadow: {
-        soft: '0 1px 2px 0 rgba(7, 27, 51, 0.05), 0 4px 12px -2px rgba(7, 27, 51, 0.06)',
-        elevated: '0 8px 24px -4px rgba(7, 27, 51, 0.10), 0 2px 6px -1px rgba(7, 27, 51, 0.06)',
+        soft: '0 1px 2px 0 rgba(17, 18, 14, 0.04), 0 6px 18px -5px rgba(17, 18, 14, 0.08)',
+        elevated: '0 18px 48px -16px rgba(17, 18, 14, 0.18), 0 4px 12px -4px rgba(17, 18, 14, 0.08)',
       },
       borderRadius: {
         lg: '0.75rem',

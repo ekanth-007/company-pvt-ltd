@@ -60,6 +60,7 @@ function normalizeTeamMember(raw, index = 0) {
 
   return {
     id: String(raw.id ?? `emp-${index + 1}`),
+    userId: raw.userId != null ? String(raw.userId) : '',
     employeeCode: String(raw.employeeCode || raw.code || ''),
     name: String(raw.name || raw.fullName || 'Team Member'),
     roleTitle: String(raw.roleTitle || raw.designation || raw.role || 'Staff Member'),
@@ -96,10 +97,16 @@ function normalizeListPayload(rawPayload, params = {}, defaultPageSize = DEFAULT
   const items = rawItems.map(normalizeTeamMember).filter(Boolean);
   const pageSize = Math.max(
     1,
-    Number(data.pagination?.pageSize ?? data.size ?? params.pageSize ?? defaultPageSize)
+    Number(
+      data.pagination?.pageSize ?? data.pageSize ?? data.size ?? params.pageSize ?? defaultPageSize
+    )
   );
   const totalItems = Number(
-    data.pagination?.totalItems ?? data.totalElements ?? data.total ?? items.length
+    data.pagination?.totalItems ??
+      data.totalItems ??
+      data.totalElements ??
+      data.total ??
+      items.length
   );
   const totalPages = Math.max(
     1,
@@ -109,7 +116,9 @@ function normalizeListPayload(rawPayload, params = {}, defaultPageSize = DEFAULT
     Math.max(
       1,
       Number(
-        data.pagination?.page ?? (data.number !== undefined ? data.number + 1 : (params.page ?? 1))
+        data.pagination?.page ??
+          data.page ??
+          (data.number !== undefined ? data.number + 1 : (params.page ?? 1))
       )
     ),
     totalPages
@@ -127,14 +136,19 @@ function normalizeListPayload(rawPayload, params = {}, defaultPageSize = DEFAULT
   };
 }
 
-/**
- * List API-authorized team directory members with search, department, status, and pagination.
- */
-export async function listTeamMembers(params = {}) {
+function requireTeamEndpoint() {
   const { endpoint } = getTeamConfig();
   if (!endpoint) {
     throw createApiContractPendingError();
   }
+  return endpoint;
+}
+
+/**
+ * List API-authorized team directory members with search, department, status, and pagination.
+ */
+export async function listTeamMembers(params = {}) {
+  const endpoint = requireTeamEndpoint();
 
   const search = String(params.search || '')
     .trim()
@@ -156,14 +170,18 @@ export async function listTeamMembers(params = {}) {
     },
   });
   const normalized = normalizeListPayload(response?.data, params, safePageSize);
-  const departments = Array.isArray(normalized.data.filters?.departments)
+  const rawDepartments = Array.isArray(normalized.data.filters?.departments)
     ? normalized.data.filters.departments
-    : Array.from(new Set(normalized.items.map((item) => item.department).filter(Boolean))).sort();
+    : normalized.items.map((item) => item.department);
+  const departments = Array.from(
+    new Set(rawDepartments.map((dept) => String(dept || '').trim()).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b));
 
   return {
     items: normalized.items,
     pagination: normalized.pagination,
     filters: { departments },
+    capabilities: normalized.data.capabilities || {},
   };
 }
 
@@ -171,15 +189,11 @@ export async function listTeamMembers(params = {}) {
  * Fetch a single authorized team member profile detail by ID.
  */
 export async function getTeamMember(id) {
-  const { endpoint } = getTeamConfig();
   const safeId = String(id || '').trim();
   if (!safeId) {
     throw createNotFoundError(safeId);
   }
-
-  if (!endpoint) {
-    throw createApiContractPendingError();
-  }
+  const endpoint = requireTeamEndpoint();
 
   const response = await http.get(`${endpoint}/${encodeURIComponent(safeId)}`);
   const data = response?.data && typeof response.data === 'object' ? response.data : {};
@@ -190,5 +204,39 @@ export async function getTeamMember(id) {
   }
   return {
     item,
+    capabilities: data.capabilities || {},
+  };
+}
+
+/**
+ * List active internal staff users eligible for Team Directory profiles.
+ */
+export async function listAssignableTeamUsers() {
+  const endpoint = requireTeamEndpoint();
+  const response = await http.get(`${endpoint}/assignees`);
+  const list = Array.isArray(response?.data) ? response.data : [];
+  return list
+    .filter((u) => u && u.id != null)
+    .map((u) => ({
+      id: String(u.id),
+      name: String(u.name || u.fullName || u.email || `User #${u.id}`),
+      email: String(u.email || ''),
+      role: String(u.role || ''),
+      department: String(u.department || ''),
+      jobTitle: String(u.jobTitle || ''),
+    }));
+}
+
+/**
+ * Create or update a team directory profile for an existing internal user.
+ */
+export async function upsertTeamMember(payload) {
+  const endpoint = requireTeamEndpoint();
+  const response = await http.post(endpoint, payload);
+  const data = response?.data && typeof response.data === 'object' ? response.data : {};
+  const candidate = data.item || data.data || data;
+  return {
+    item: normalizeTeamMember(candidate),
+    capabilities: data.capabilities || {},
   };
 }

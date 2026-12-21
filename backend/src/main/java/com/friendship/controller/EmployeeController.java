@@ -6,6 +6,7 @@ import com.friendship.dto.request.EmployeeRequests.EmployeeProfileUpdateRequest;
 import com.friendship.dto.request.EmployeeRequests.LeaveCreateRequest;
 import com.friendship.dto.request.TaskCreateRequest.TaskCommentRequest;
 import com.friendship.dto.request.TaskCreateRequest.TaskPatchRequest;
+import com.friendship.dto.request.TaskCreateRequest.TaskSubmitRequest;
 import com.friendship.dto.response.CrmDetailResponse;
 import com.friendship.dto.response.DocumentDto;
 import com.friendship.dto.response.EmployeeResponses.EmployeeAttendanceResponse;
@@ -19,6 +20,7 @@ import com.friendship.dto.response.NotificationResponses.NotificationListRespons
 import com.friendship.dto.response.NotificationResponses.UnreadCountResponse;
 import com.friendship.dto.response.ProjectDto;
 import com.friendship.dto.response.TaskDto;
+import com.friendship.dto.response.TaskDto.TaskAttachmentDto;
 import com.friendship.enums.PortalScope;
 import com.friendship.service.EmployeeWorkspaceService;
 import com.friendship.service.NotificationService;
@@ -30,6 +32,7 @@ import jakarta.validation.Valid;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -39,8 +42,11 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping("/api/employee")
@@ -100,9 +106,9 @@ public class EmployeeController {
         return ResponseEntity.ok(employeeWorkspaceService.getMyTask(id));
     }
 
-    @PatchMapping("/tasks/{id}")
+    @PatchMapping({"/tasks/{id}", "/tasks/{id}/status"})
     @PreAuthorize("hasAnyAuthority('*', 'employee:access', 'admin:access')")
-    @Operation(summary = "Update status or blocker on a task assigned to the authenticated employee")
+    @Operation(summary = "Update status, progress, or blocker on a task assigned to the authenticated employee")
     public ResponseEntity<CrmDetailResponse<TaskDto>> updateMyTask(
             @PathVariable Long id,
             @Valid @RequestBody TaskPatchRequest request,
@@ -110,6 +116,43 @@ public class EmployeeController {
     ) {
         return ResponseEntity.ok(employeeWorkspaceService.updateMyTask(
                 id, request, RequestUtils.resolveClientIp(httpRequest)));
+    }
+
+    @PostMapping("/tasks/{id}/start")
+    @PreAuthorize("hasAnyAuthority('*', 'employee:access', 'admin:access')")
+    @Operation(summary = "Start an assigned task (moves status to IN_PROGRESS)")
+    public ResponseEntity<CrmDetailResponse<TaskDto>> startMyTask(
+            @PathVariable Long id,
+            HttpServletRequest httpRequest
+    ) {
+        return ResponseEntity.ok(employeeWorkspaceService.startMyTask(
+                id, RequestUtils.resolveClientIp(httpRequest)));
+    }
+
+    @PostMapping("/tasks/{id}/submit")
+    @PreAuthorize("hasAnyAuthority('*', 'employee:access', 'admin:access')")
+    @Operation(summary = "Submit completed or corrected work for Project Manager review")
+    public ResponseEntity<CrmDetailResponse<TaskDto>> submitMyTask(
+            @PathVariable Long id,
+            @RequestBody(required = false) @Valid TaskSubmitRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        return ResponseEntity.ok(employeeWorkspaceService.submitMyTask(
+                id, request, RequestUtils.resolveClientIp(httpRequest)));
+    }
+
+    @PostMapping(value = "/tasks/{id}/attachments", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAnyAuthority('*', 'employee:access', 'admin:access')")
+    @Operation(summary = "Upload work submission attachment to an assigned task")
+    public ResponseEntity<TaskAttachmentDto> uploadMyTaskAttachment(
+            @PathVariable Long id,
+            @RequestPart("file") MultipartFile file,
+            @RequestParam(required = false) String attachmentType,
+            HttpServletRequest httpRequest
+    ) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(employeeWorkspaceService.uploadMyTaskAttachment(
+                        id, file, attachmentType, RequestUtils.resolveClientIp(httpRequest)));
     }
 
     @PostMapping("/tasks/{id}/comments")
@@ -142,6 +185,28 @@ public class EmployeeController {
     @Operation(summary = "Get personal attendance summary and history")
     public ResponseEntity<EmployeeAttendanceResponse> getAttendance() {
         return ResponseEntity.ok(employeeWorkspaceService.getAttendance());
+    }
+
+    @GetMapping("/attendance/today")
+    @PreAuthorize("hasAnyAuthority('*', 'attendance:read', 'employee:access', 'admin:access')")
+    @Operation(summary = "Get today's attendance and late-login approval state for current employee")
+    public ResponseEntity<EmployeeAttendanceResponse> getTodayAttendance() {
+        return ResponseEntity.ok(employeeWorkspaceService.getAttendance());
+    }
+
+    @GetMapping("/attendance/history")
+    @PreAuthorize("hasAnyAuthority('*', 'attendance:read', 'employee:access', 'admin:access')")
+    @Operation(summary = "Get attendance history, monthly summary, calendar, and denied login attempts")
+    public ResponseEntity<EmployeeAttendanceResponse> getAttendanceHistory() {
+        return ResponseEntity.ok(employeeWorkspaceService.getAttendance());
+    }
+
+    @PostMapping("/attendance/check-out")
+    @PreAuthorize("hasAnyAuthority('*', 'attendance:read', 'employee:access', 'admin:access')")
+    @Operation(summary = "Record employee check-out timestamp and compute working duration")
+    public ResponseEntity<EmployeeAttendanceResponse> checkOutAttendance(HttpServletRequest httpRequest) {
+        return ResponseEntity.ok(employeeWorkspaceService.recordAttendance(
+                new AttendanceActionRequest("CHECK_OUT"), RequestUtils.resolveClientIp(httpRequest)));
     }
 
     @PostMapping("/attendance")
@@ -180,7 +245,7 @@ public class EmployeeController {
         return ResponseEntity.ok(employeeWorkspaceService.getEmployeeProfile());
     }
 
-    @PutMapping("/profile")
+    @RequestMapping(value = "/profile", method = {RequestMethod.PUT, RequestMethod.PATCH})
     @PreAuthorize("hasAnyAuthority('*', 'employee:access', 'admin:access')")
     @Operation(summary = "Update personal employee profile fields")
     public ResponseEntity<EmployeeProfileDto> updateEmployeeProfile(

@@ -6,17 +6,29 @@ import {
   FolderKanban,
   Mail,
   MapPin,
+  Pencil,
   Phone,
+  Plus,
   Search,
   UserCheck,
   Users,
 } from 'lucide-react';
+import { Alert } from '@/components/feedback/Alert';
 import { ErrorState } from '@/components/feedback/ErrorState';
+import { useToast } from '@/components/feedback/ToastProvider';
 import { DataTable } from '@/components/tables/DataTable';
 import { Pagination } from '@/components/tables/Pagination';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/Dialog';
 import {
   Drawer,
   DrawerContent,
@@ -34,7 +46,13 @@ import {
   SelectValue,
 } from '@/components/ui/Select';
 import { Skeleton } from '@/components/ui/Skeleton';
-import { useTeamDirectory, useTeamMemberDetail } from '@/features/team/hooks/useTeamQueries';
+import { Textarea } from '@/components/ui/Textarea';
+import {
+  useAssignableTeamUsers,
+  useTeamDirectory,
+  useTeamMemberDetail,
+  useUpsertTeamMemberMutation,
+} from '@/features/team/hooks/useTeamQueries';
 import {
   API_CONTRACT_PENDING_CODE,
   DEFAULT_TEAM_PAGE_SIZE,
@@ -55,6 +73,22 @@ function getAvailabilityMeta(status) {
   return AVAILABILITY_META[key] || { label: key || 'Available', variant: 'neutral' };
 }
 
+const INITIAL_EDITOR_STATE = {
+  userId: '',
+  employeeCode: '',
+  designation: '',
+  department: '',
+  availabilityStatus: 'AVAILABLE',
+  location: '',
+  workPhone: '',
+  managerId: '',
+  skillsText: '',
+  bio: '',
+};
+
+const nativeSelectClassName =
+  'flex h-10 w-full rounded-lg border border-surface-border bg-surface-white px-3 py-2 text-sm text-ink-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
+
 /**
  * Shared Team Directory page usable for both `/employee/team` and `/admin/team`.
  * Displays only backend-authorized colleague/staff directory records and supports
@@ -62,6 +96,7 @@ function getAvailabilityMeta(status) {
  */
 export function TeamDirectoryPage({ portal }) {
   const location = useLocation();
+  const { toast } = useToast();
   const resolvedPortal = portal || (location.pathname.startsWith('/admin') ? 'admin' : 'employee');
   const isAdminPortal = String(resolvedPortal).trim().toLowerCase() === 'admin';
 
@@ -72,6 +107,10 @@ export function TeamDirectoryPage({ portal }) {
   const [status, setStatus] = React.useState('ALL');
   const [page, setPage] = React.useState(1);
   const [selectedMemberId, setSelectedMemberId] = React.useState(null);
+  const [editorOpen, setEditorOpen] = React.useState(false);
+  const [editingMember, setEditingMember] = React.useState(null);
+  const [formState, setFormState] = React.useState(INITIAL_EDITOR_STATE);
+  const [formError, setFormError] = React.useState('');
 
   const directoryQuery = useTeamDirectory({
     search,
@@ -93,8 +132,42 @@ export function TeamDirectoryPage({ portal }) {
     totalItems: 0,
     totalPages: 1,
   };
-  const departments = data?.filters?.departments || [];
+  const departments = React.useMemo(
+    () =>
+      Array.from(
+        new Set((data?.filters?.departments || []).map((d) => String(d || '').trim()).filter(Boolean))
+      ),
+    [data]
+  );
+  const canManageTeam = Boolean(
+    isAdminPortal &&
+      (data?.capabilities?.canManageTeam || detailQuery.data?.capabilities?.canManageTeam)
+  );
   const isContractPending = directoryQuery.error?.code === API_CONTRACT_PENDING_CODE;
+
+  const assignableUsersQuery = useAssignableTeamUsers({
+    enabled: canManageTeam && editorOpen,
+  });
+  const assignableUsers = React.useMemo(
+    () => assignableUsersQuery.data || [],
+    [assignableUsersQuery.data]
+  );
+
+  const upsertMutation = useUpsertTeamMemberMutation({
+    onSuccess: (res) => {
+      toast({
+        title: editingMember ? 'Team profile updated' : 'Team member added',
+        description: `${res?.item?.name || 'Team member'} is now listed in the Team Directory.`,
+        variant: 'success',
+      });
+      setEditorOpen(false);
+      setEditingMember(null);
+      setFormError('');
+    },
+    onError: (err) => {
+      setFormError(err?.message || 'Unable to save team directory profile.');
+    },
+  });
 
   const selectedRowFallback = React.useMemo(
     () => members.find((item) => item.id === selectedMemberId) || null,
@@ -104,6 +177,74 @@ export function TeamDirectoryPage({ portal }) {
   const activeMember = detailQuery.data?.item || selectedRowFallback;
 
   const projectBasePath = isAdminPortal ? '/admin/projects' : '/employee/projects';
+
+  const openCreateEditor = () => {
+    setEditingMember(null);
+    setFormError('');
+    setFormState(INITIAL_EDITOR_STATE);
+    setEditorOpen(true);
+  };
+
+  const openEditEditor = (member) => {
+    if (!member) return;
+    setEditingMember(member);
+    setFormError('');
+    setFormState({
+      userId: member.userId || '',
+      employeeCode: member.employeeCode || '',
+      designation: member.roleTitle || '',
+      department: member.department || '',
+      availabilityStatus: member.availabilityStatus || 'AVAILABLE',
+      location: member.location || '',
+      workPhone: member.phone || '',
+      managerId: '',
+      skillsText: Array.isArray(member.skills) ? member.skills.join(', ') : '',
+      bio: member.bio || '',
+    });
+    setEditorOpen(true);
+  };
+
+  const handleSelectUser = (nextUserId) => {
+    const matched = assignableUsers.find((u) => u.id === nextUserId);
+    setFormState((prev) => ({
+      ...prev,
+      userId: nextUserId,
+      designation: prev.designation || matched?.jobTitle || matched?.role || '',
+      department: prev.department || matched?.department || 'General',
+    }));
+  };
+
+  const handleSubmitProfile = (event) => {
+    event.preventDefault();
+    setFormError('');
+    const numericUserId = Number(formState.userId);
+    if (!numericUserId) {
+      setFormError('Please select a staff member account.');
+      return;
+    }
+    if (!formState.designation.trim() || !formState.department.trim()) {
+      setFormError('Designation and department are required.');
+      return;
+    }
+
+    const skills = formState.skillsText
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    upsertMutation.mutate({
+      userId: numericUserId,
+      employeeCode: formState.employeeCode.trim() || undefined,
+      designation: formState.designation.trim(),
+      department: formState.department.trim(),
+      availabilityStatus: formState.availabilityStatus || 'AVAILABLE',
+      location: formState.location.trim() || null,
+      workPhone: formState.workPhone.trim() || null,
+      managerId: formState.managerId ? Number(formState.managerId) : null,
+      skills,
+      bio: formState.bio.trim() || null,
+    });
+  };
 
   const handleResetFilters = () => {
     setSearch('');
@@ -183,9 +324,17 @@ export function TeamDirectoryPage({ portal }) {
           </p>
         </div>
 
-        <Button variant="outline" size="sm" asChild>
-          <Link to={isAdminPortal ? '/admin' : '/employee'}>Back to Dashboard</Link>
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {canManageTeam ? (
+            <Button type="button" size="sm" onClick={openCreateEditor}>
+              <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
+              <span>Add / Update Member</span>
+            </Button>
+          ) : null}
+          <Button variant="outline" size="sm" asChild>
+            <Link to={isAdminPortal ? '/admin' : '/employee'}>Back to Dashboard</Link>
+          </Button>
+        </div>
       </div>
 
       <Card>
@@ -335,12 +484,25 @@ export function TeamDirectoryPage({ portal }) {
               />
             ) : activeMember ? (
               <>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant={getAvailabilityMeta(activeMember.availabilityStatus).variant}>
-                    {getAvailabilityMeta(activeMember.availabilityStatus).label}
-                  </Badge>
-                  {activeMember.employeeCode ? (
-                    <Badge variant="neutral">ID: {activeMember.employeeCode}</Badge>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant={getAvailabilityMeta(activeMember.availabilityStatus).variant}>
+                      {getAvailabilityMeta(activeMember.availabilityStatus).label}
+                    </Badge>
+                    {activeMember.employeeCode ? (
+                      <Badge variant="neutral">ID: {activeMember.employeeCode}</Badge>
+                    ) : null}
+                  </div>
+                  {canManageTeam && activeMember.userId ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => openEditEditor(activeMember)}
+                    >
+                      <Pencil className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Edit Profile</span>
+                    </Button>
                   ) : null}
                 </div>
 
@@ -432,6 +594,192 @@ export function TeamDirectoryPage({ portal }) {
           </div>
         </DrawerContent>
       </Drawer>
+
+      <Dialog open={editorOpen} onOpenChange={setEditorOpen}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle>
+              {editingMember ? `Edit Team Profile: ${editingMember.name}` : 'Add / Update Team Member'}
+            </DialogTitle>
+            <DialogDescription>
+              Configure an internal staff member&apos;s Team Directory profile, department, and
+              availability status.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleSubmitProfile} className="space-y-4">
+            {formError ? <Alert variant="error" title={formError} /> : null}
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label htmlFor="team-editor-user">Staff Member</Label>
+                {editingMember ? (
+                  <Input
+                    id="team-editor-user"
+                    value={`${editingMember.name} (${editingMember.email || editingMember.employeeCode})`}
+                    disabled
+                  />
+                ) : (
+                  <select
+                    id="team-editor-user"
+                    value={formState.userId}
+                    onChange={(e) => handleSelectUser(e.target.value)}
+                    className={nativeSelectClassName}
+                    required
+                  >
+                    <option value="">
+                      {assignableUsersQuery.isLoading
+                        ? 'Loading staff accounts...'
+                        : 'Select a staff account'}
+                    </option>
+                    {assignableUsers.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.name} ({u.email}) — {u.role}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="team-editor-code">Employee Code</Label>
+                <Input
+                  id="team-editor-code"
+                  placeholder="Auto-generated if blank"
+                  value={formState.employeeCode}
+                  onChange={(e) =>
+                    setFormState((prev) => ({ ...prev, employeeCode: e.target.value }))
+                  }
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="team-editor-availability">Availability Status</Label>
+                <select
+                  id="team-editor-availability"
+                  value={formState.availabilityStatus}
+                  onChange={(e) =>
+                    setFormState((prev) => ({ ...prev, availabilityStatus: e.target.value }))
+                  }
+                  className={nativeSelectClassName}
+                >
+                  {Object.entries(AVAILABILITY_META).map(([key, meta]) => (
+                    <option key={key} value={key}>
+                      {meta.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="team-editor-designation">Designation / Role Title</Label>
+                <Input
+                  id="team-editor-designation"
+                  placeholder="e.g. Senior Full Stack Engineer"
+                  value={formState.designation}
+                  onChange={(e) =>
+                    setFormState((prev) => ({ ...prev, designation: e.target.value }))
+                  }
+                  required
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="team-editor-department">Department</Label>
+                <Input
+                  id="team-editor-department"
+                  placeholder="e.g. Engineering"
+                  value={formState.department}
+                  onChange={(e) =>
+                    setFormState((prev) => ({ ...prev, department: e.target.value }))
+                  }
+                  required
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="team-editor-location">Work Location</Label>
+                <Input
+                  id="team-editor-location"
+                  placeholder="e.g. Pune / Remote"
+                  value={formState.location}
+                  onChange={(e) => setFormState((prev) => ({ ...prev, location: e.target.value }))}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="team-editor-phone">Work Phone</Label>
+                <Input
+                  id="team-editor-phone"
+                  placeholder="+91-98000-00000"
+                  value={formState.workPhone}
+                  onChange={(e) =>
+                    setFormState((prev) => ({ ...prev, workPhone: e.target.value }))
+                  }
+                />
+              </div>
+
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label htmlFor="team-editor-manager">Reporting Manager (Optional)</Label>
+                <select
+                  id="team-editor-manager"
+                  value={formState.managerId}
+                  onChange={(e) =>
+                    setFormState((prev) => ({ ...prev, managerId: e.target.value }))
+                  }
+                  className={nativeSelectClassName}
+                >
+                  <option value="">Keep current / Unassigned</option>
+                  {assignableUsers
+                    .filter((u) => u.id !== String(formState.userId))
+                    .map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.name} ({u.role})
+                      </option>
+                    ))}
+                </select>
+              </div>
+
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label htmlFor="team-editor-skills">Skills (Comma-separated)</Label>
+                <Input
+                  id="team-editor-skills"
+                  placeholder="Java, Spring Boot, React"
+                  value={formState.skillsText}
+                  onChange={(e) =>
+                    setFormState((prev) => ({ ...prev, skillsText: e.target.value }))
+                  }
+                />
+              </div>
+
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label htmlFor="team-editor-bio">Bio / Notes</Label>
+                <Textarea
+                  id="team-editor-bio"
+                  rows={3}
+                  placeholder="Short role summary and responsibilities..."
+                  value={formState.bio}
+                  onChange={(e) => setFormState((prev) => ({ ...prev, bio: e.target.value }))}
+                />
+              </div>
+            </div>
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setEditorOpen(false)}
+                disabled={upsertMutation.isPending}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={upsertMutation.isPending}>
+                {upsertMutation.isPending ? 'Saving...' : 'Save Team Profile'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -8,6 +8,7 @@ import {
 } from '@/features/auth/services/authService';
 import { queryKeys } from '@/lib/constants/queryKeys';
 import { configureHttpHandlers } from '@/services/api/http';
+import { clearTabSessionTokens } from '@/services/api/tabSession';
 
 // eslint-disable-next-line react-refresh/only-export-components
 export const AuthContext = React.createContext(null);
@@ -67,6 +68,7 @@ export function AuthProvider({ children, onNavigate }) {
       return currentUser;
     } catch (error) {
       if (error?.isSessionExpired) {
+        clearTabSessionTokens();
         setUser(null);
         setSessionExpired(true);
         setBootstrapError(null);
@@ -75,6 +77,7 @@ export function AuthProvider({ children, onNavigate }) {
       }
 
       if (error?.isUnauthorized || error?.isConfigurationError) {
+        clearTabSessionTokens();
         setUser(null);
         setSessionExpired(false);
         setBootstrapError(null);
@@ -92,6 +95,7 @@ export function AuthProvider({ children, onNavigate }) {
   React.useEffect(() => {
     configureHttpHandlers({
       onSessionExpired: () => {
+        clearTabSessionTokens();
         setUser(null);
         setSessionExpired(true);
         setForbiddenError(null);
@@ -101,6 +105,7 @@ export function AuthProvider({ children, onNavigate }) {
         }
       },
       onUnauthorized: () => {
+        clearTabSessionTokens();
         setUser(null);
         setSessionExpired(false);
         setForbiddenError(null);
@@ -138,6 +143,7 @@ export function AuthProvider({ children, onNavigate }) {
         clearProtectedCaches();
 
         if (error?.isSessionExpired) {
+          clearTabSessionTokens();
           setUser(null);
           setSessionExpired(true);
           setBootstrapError(null);
@@ -145,6 +151,7 @@ export function AuthProvider({ children, onNavigate }) {
         }
 
         if (error?.isUnauthorized || error?.isConfigurationError) {
+          clearTabSessionTokens();
           setUser(null);
           setSessionExpired(false);
           setBootstrapError(null);
@@ -168,6 +175,7 @@ export function AuthProvider({ children, onNavigate }) {
   const signIn = React.useCallback(
     async (credentials) => {
       const result = await signInRequest(credentials);
+      clearProtectedCaches();
       setUser(result.user);
       setSessionExpired(false);
       setBootstrapError(null);
@@ -175,27 +183,25 @@ export function AuthProvider({ children, onNavigate }) {
       queryClient.setQueryData(queryKeys.auth.session(), result.user);
       return result;
     },
-    [queryClient]
+    [clearProtectedCaches, queryClient]
   );
 
   const signOut = React.useCallback(async () => {
     try {
       const result = await signOutRequest();
+      return result;
+    } catch (error) {
+      if (!error?.isUnauthorized && !error?.isSessionExpired) {
+        throw error;
+      }
+      return { mode: 'cleared' };
+    } finally {
+      clearTabSessionTokens();
       setUser(null);
       setSessionExpired(false);
       setBootstrapError(null);
       setForbiddenError(null);
       clearProtectedCaches();
-      return result;
-    } catch (error) {
-      if (error?.isUnauthorized || error?.isSessionExpired) {
-        setUser(null);
-        setSessionExpired(false);
-        setForbiddenError(null);
-        clearProtectedCaches();
-        return { mode: 'cleared' };
-      }
-      throw error;
     }
   }, [clearProtectedCaches]);
 

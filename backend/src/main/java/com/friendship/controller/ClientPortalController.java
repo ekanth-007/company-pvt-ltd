@@ -1,9 +1,14 @@
 package com.friendship.controller;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.friendship.dto.PagedResponse;
 import com.friendship.dto.request.BillingRequests.ClientPaymentSubmissionRequest;
 import com.friendship.dto.request.ClientRequests.ApprovalDecisionRequest;
 import com.friendship.dto.request.ClientRequests.ClientProfileUpdateRequest;
+import com.friendship.dto.request.CompanyWorkflowRequests.ClientFeedbackCreateRequest;
+import com.friendship.dto.request.CompanyWorkflowRequests.ProjectCompleteRequest;
+import com.friendship.dto.request.CompanyWorkflowRequests.ProjectMessageCreateRequest;
+import com.friendship.dto.request.CompanyWorkflowRequests.ProjectRequestCreateRequest;
 import com.friendship.dto.request.SupportRequests.ClientTicketCreateRequest;
 import com.friendship.dto.request.SupportRequests.ClientTicketReplyRequest;
 import com.friendship.dto.response.ClientCommercialResponses.ClientApprovalDto;
@@ -15,14 +20,27 @@ import com.friendship.dto.response.ClientPortalResponses.ClientDocumentViewDto;
 import com.friendship.dto.response.ClientPortalResponses.ClientProfileDto;
 import com.friendship.dto.response.ClientPortalResponses.ClientProjectDetailResponse;
 import com.friendship.dto.response.ClientPortalResponses.ClientProjectSummaryDto;
+import com.friendship.dto.response.CompanyWorkflowResponses.ClientFeedbackDto;
+import com.friendship.dto.response.CompanyWorkflowResponses.ProjectMessageDto;
+import com.friendship.dto.response.CompanyWorkflowResponses.ProjectRequestDto;
 import com.friendship.dto.response.CrmDetailResponse;
+import com.friendship.dto.response.DocumentDto;
 import com.friendship.dto.response.NotificationResponses.NotificationDto;
 import com.friendship.dto.response.NotificationResponses.NotificationListResponse;
+import com.friendship.dto.response.NotificationResponses.UnreadCountResponse;
+import com.friendship.dto.response.ProjectDto;
 import com.friendship.dto.response.SupportResponses.ClientSupportTicketDto;
 import com.friendship.enums.PortalScope;
+import com.friendship.modules.payments.service.PaymentGatewayContext;
+import com.friendship.modules.payments.service.PaymentIdempotencyService;
+import com.friendship.security.CustomUserDetails;
+import com.friendship.security.SecurityUtils;
+import com.friendship.service.ClientManagementService.ContractDownload;
 import com.friendship.service.ClientPortalService;
 import com.friendship.service.NotificationService;
+import com.friendship.service.ProjectCollaborationService;
 import com.friendship.service.ProjectDeliveryService.DocumentDownload;
+import com.friendship.service.ProjectRequestService;
 import com.friendship.service.SupportDeskService;
 import com.friendship.util.RequestUtils;
 import io.swagger.v3.oas.annotations.Operation;
@@ -30,6 +48,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.Resource;
@@ -47,7 +66,9 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping("/api/client")
@@ -57,7 +78,10 @@ public class ClientPortalController {
 
     private final ClientPortalService clientPortalService;
     private final SupportDeskService supportDeskService;
+    private final PaymentIdempotencyService idempotencyService;
     private final NotificationService notificationService;
+    private final ProjectRequestService projectRequestService;
+    private final ProjectCollaborationService collaborationService;
 
     @GetMapping("/dashboard")
     @PreAuthorize("hasAnyAuthority('*', 'client:access')")
@@ -162,6 +186,20 @@ public class ClientPortalController {
         return ResponseEntity.ok(clientPortalService.getClientContractPrintMetadata(id));
     }
 
+    @GetMapping("/contracts/{id}/download")
+    @PreAuthorize("hasAnyAuthority('*', 'client.billing:read', 'client:access')")
+    @Operation(summary = "Download an attached contract document for the client's organization")
+    public ResponseEntity<Resource> downloadContract(@PathVariable Long id) {
+        ContractDownload download = clientPortalService.downloadClientContract(id);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(download.mimeType()))
+                .header(
+                        HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment().filename(download.fileName(), StandardCharsets.UTF_8).build().toString()
+                )
+                .body(download.resource());
+    }
+
     @GetMapping("/invoices")
     @PreAuthorize("hasAnyAuthority('*', 'client.billing:read', 'client:access')")
     @Operation(summary = "List client-visible invoices and authoritative backend billing summary")
@@ -189,9 +227,27 @@ public class ClientPortalController {
             @Valid @RequestBody ClientPaymentSubmissionRequest request,
             HttpServletRequest httpRequest
     ) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(clientPortalService.submitInvoicePayment(
-                        id, request, RequestUtils.resolveClientIp(httpRequest)));
+        String idempotencyKey = PaymentIdempotencyService.extractKey(httpRequest);
+        Long actorId = SecurityUtils.getCurrentUser().map(CustomUserDetails::getId).orElse(0L);
+        String ip = RequestUtils.resolveClientIp(httpRequest);
+        CrmDetailResponse<ClientPaymentRecordDto> response = idempotencyService.executeIdempotent(
+                "CLIENT_INVOICE_PAYMENT:" + actorId + ":" + id,
+                idempotencyKey,
+                Map.of("actorId", actorId, "invoiceId", id, "request", request),
+                actorId,
+                HttpStatus.CREATED.value(),
+                new TypeReference<CrmDetailResponse<ClientPaymentRecordDto>>() {
+                },
+                () -> {
+                    PaymentGatewayContext.setIdempotencyKey(idempotencyKey);
+                    try {
+                        return clientPortalService.submitInvoicePayment(id, request, ip);
+                    } finally {
+                        PaymentGatewayContext.clear();
+                    }
+                }
+        );
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
     @PostMapping("/payments")
@@ -201,9 +257,27 @@ public class ClientPortalController {
             @Valid @RequestBody ClientPaymentSubmissionRequest request,
             HttpServletRequest httpRequest
     ) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(clientPortalService.submitDirectPayment(
-                        request, RequestUtils.resolveClientIp(httpRequest)));
+        String idempotencyKey = PaymentIdempotencyService.extractKey(httpRequest);
+        Long actorId = SecurityUtils.getCurrentUser().map(CustomUserDetails::getId).orElse(0L);
+        String ip = RequestUtils.resolveClientIp(httpRequest);
+        CrmDetailResponse<ClientPaymentRecordDto> response = idempotencyService.executeIdempotent(
+                "CLIENT_DIRECT_PAYMENT:" + actorId,
+                idempotencyKey,
+                Map.of("actorId", actorId, "request", request),
+                actorId,
+                HttpStatus.CREATED.value(),
+                new TypeReference<CrmDetailResponse<ClientPaymentRecordDto>>() {
+                },
+                () -> {
+                    PaymentGatewayContext.setIdempotencyKey(idempotencyKey);
+                    try {
+                        return clientPortalService.submitDirectPayment(request, ip);
+                    } finally {
+                        PaymentGatewayContext.clear();
+                    }
+                }
+        );
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
     @GetMapping("/approvals")
@@ -286,6 +360,13 @@ public class ClientPortalController {
                 PortalScope.CLIENT, unreadOnly, category, page, pageSize));
     }
 
+    @GetMapping("/notifications/unread-count")
+    @PreAuthorize("hasAnyAuthority('*', 'client:access')")
+    @Operation(summary = "Get unread client portal notification count")
+    public ResponseEntity<UnreadCountResponse> getUnreadNotificationCount() {
+        return ResponseEntity.ok(notificationService.getMyUnreadCount(PortalScope.CLIENT));
+    }
+
     @PatchMapping("/notifications/{id}/read")
     @PreAuthorize("hasAnyAuthority('*', 'client:access')")
     @Operation(summary = "Mark a client portal notification as read")
@@ -327,5 +408,111 @@ public class ClientPortalController {
     ) {
         return ResponseEntity.ok(clientPortalService.updateProfile(
                 request, RequestUtils.resolveClientIp(httpRequest)));
+    }
+
+    @GetMapping("/project-requests")
+    @PreAuthorize("hasAnyAuthority('*', 'client.requests:read', 'client:access')")
+    @Operation(summary = "List client-submitted project requests and statuses")
+    public ResponseEntity<PagedResponse<ProjectRequestDto>> listProjectRequests(
+            @RequestParam(required = false) Long organizationId,
+            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "1") Integer page,
+            @RequestParam(defaultValue = "20") Integer pageSize
+    ) {
+        return ResponseEntity.ok(projectRequestService.listClientRequests(organizationId, status, page, pageSize));
+    }
+
+    @GetMapping("/project-requests/{id}")
+    @PreAuthorize("hasAnyAuthority('*', 'client.requests:read', 'client:access')")
+    @Operation(summary = "Get a client project request detail")
+    public ResponseEntity<ProjectRequestDto> getProjectRequest(@PathVariable Long id) {
+        return ResponseEntity.ok(projectRequestService.getClientRequest(id));
+    }
+
+    @PostMapping("/project-requests")
+    @PreAuthorize("hasAnyAuthority('*', 'client.requests:write', 'client:access')")
+    @Operation(summary = "Submit a new project request from the Client Portal")
+    public ResponseEntity<ProjectRequestDto> submitProjectRequest(
+            @Valid @RequestBody ProjectRequestCreateRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(projectRequestService.submitClientRequest(request, RequestUtils.resolveClientIp(httpRequest)));
+    }
+
+    @PostMapping(value = "/project-requests/{id}/documents", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAnyAuthority('*', 'client.requests:write', 'client:access')")
+    @Operation(summary = "Upload reference document to a client project request")
+    public ResponseEntity<DocumentDto> uploadRequestDocument(
+            @PathVariable Long id,
+            @RequestPart("file") MultipartFile file,
+            @RequestParam(required = false) String title,
+            HttpServletRequest httpRequest
+    ) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(projectRequestService.uploadClientRequestReferenceDocument(
+                        id, file, title, RequestUtils.resolveClientIp(httpRequest)));
+    }
+
+    @GetMapping("/projects/{id}/messages")
+    @PreAuthorize("hasAnyAuthority('*', 'client.projects:read', 'client:access')")
+    @Operation(summary = "List client-visible messages on a client project")
+    public ResponseEntity<List<ProjectMessageDto>> listProjectMessages(@PathVariable Long id) {
+        return ResponseEntity.ok(collaborationService.listProjectMessagesForClient(id));
+    }
+
+    @PostMapping("/projects/{id}/messages")
+    @PreAuthorize("hasAnyAuthority('*', 'client.projects:read', 'client:access')")
+    @Operation(summary = "Send a message to the assigned Project Manager on a client project")
+    public ResponseEntity<ProjectMessageDto> postProjectMessage(
+            @PathVariable Long id,
+            @Valid @RequestBody ProjectMessageCreateRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(collaborationService.postProjectMessageAsClient(id, request, RequestUtils.resolveClientIp(httpRequest)));
+    }
+
+    @GetMapping("/projects/{id}/feedback")
+    @PreAuthorize("hasAnyAuthority('*', 'client.projects:read', 'client:access')")
+    @Operation(summary = "List submitted feedback and revision requests on a client project")
+    public ResponseEntity<List<ClientFeedbackDto>> listProjectFeedback(@PathVariable Long id) {
+        return ResponseEntity.ok(collaborationService.listProjectFeedbackForClient(id));
+    }
+
+    @PostMapping("/projects/{id}/feedback")
+    @PreAuthorize("hasAnyAuthority('*', 'client.projects:read', 'client:access')")
+    @Operation(summary = "Submit project feedback or revision request")
+    public ResponseEntity<ClientFeedbackDto> submitProjectFeedback(
+            @PathVariable Long id,
+            @Valid @RequestBody ClientFeedbackCreateRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(collaborationService.submitFeedbackAsClient(id, request, RequestUtils.resolveClientIp(httpRequest)));
+    }
+
+    @PostMapping("/projects/{id}/confirm-completion")
+    @PreAuthorize("hasAnyAuthority('*', 'client.projects:read', 'client:access')")
+    @Operation(summary = "Confirm final acceptance/completion of a COMPLETED client project")
+    public ResponseEntity<ProjectDto> confirmProjectCompletion(
+            @PathVariable Long id,
+            @RequestBody(required = false) ProjectCompleteRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        return ResponseEntity.ok(collaborationService.confirmProjectCompletionAsClient(
+                id, request != null ? request.note() : null, RequestUtils.resolveClientIp(httpRequest)));
+    }
+
+    @PostMapping("/quotations/{id}/decision")
+    @PreAuthorize("hasAnyAuthority('*', 'client.billing:read', 'client:access')")
+    @Operation(summary = "Accept or reject a sent quotation")
+    public ResponseEntity<ClientQuotationViewDto> decideQuotation(
+            @PathVariable Long id,
+            @RequestBody Map<String, String> payload,
+            HttpServletRequest httpRequest
+    ) {
+        return ResponseEntity.ok(clientPortalService.decideQuotation(
+                id, payload.get("decision"), payload.get("note"), RequestUtils.resolveClientIp(httpRequest)));
     }
 }

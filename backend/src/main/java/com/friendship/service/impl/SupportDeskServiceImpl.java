@@ -426,7 +426,8 @@ public class SupportDeskServiceImpl implements SupportDeskService {
         SupportTicket saved = ticketRepository.save(ticket);
         helper.audit("SUPPORT_TICKET_UPDATED", "SUPPORT_TICKET", saved.getId(), ipAddress);
 
-        if (saved.getStatus() == SupportStatus.RESOLVED || saved.getStatus() == SupportStatus.WAITING_ON_CLIENT
+        if (saved.getStatus() == SupportStatus.RESOLVED || saved.getStatus() == SupportStatus.CLOSED
+                || saved.getStatus() == SupportStatus.WAITING_ON_CLIENT
                 || saved.getStatus() == SupportStatus.WAITING_FOR_CLIENT) {
             notificationService.notifyOrganizationClients(
                     saved.getOrganization().getId(),

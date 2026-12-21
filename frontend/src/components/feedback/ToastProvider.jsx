@@ -41,7 +41,34 @@ export function ToastProvider({ children }) {
     [dismiss]
   );
 
-  const value = React.useMemo(() => ({ toast, dismiss, toasts }), [toast, dismiss, toasts]);
+  const success = React.useCallback(
+    (input, description) =>
+      typeof input === 'string'
+        ? toast({ title: input, description, variant: 'success' })
+        : toast({ ...(input || {}), variant: 'success' }),
+    [toast]
+  );
+
+  const error = React.useCallback(
+    (input, description) =>
+      typeof input === 'string'
+        ? toast({ title: input, description, variant: 'error' })
+        : toast({ ...(input || {}), variant: 'error' }),
+    [toast]
+  );
+
+  const warning = React.useCallback(
+    (input, description) =>
+      typeof input === 'string'
+        ? toast({ title: input, description, variant: 'warning' })
+        : toast({ ...(input || {}), variant: 'warning' }),
+    [toast]
+  );
+
+  const value = React.useMemo(
+    () => ({ toast, success, error, warning, dismiss, toasts }),
+    [toast, success, error, warning, dismiss, toasts]
+  );
 
   return (
     <ToastContext.Provider value={value}>
@@ -58,7 +85,7 @@ export function ToastProvider({ children }) {
               key={item.id}
               role={item.variant === 'error' ? 'alert' : 'status'}
               className={cn(
-                'pointer-events-auto flex items-start gap-3 rounded-none border p-4 shadow-elevated',
+                'bp-anim-toast pointer-events-auto flex items-start gap-3 rounded-lg border p-4 shadow-elevated',
                 toastToneStyles[item.variant] || toastToneStyles.info
               )}
             >
@@ -73,7 +100,7 @@ export function ToastProvider({ children }) {
                 type="button"
                 aria-label="Dismiss notification"
                 onClick={() => dismiss(item.id)}
-                className="rounded-none p-1 text-ink-muted transition-colors hover:bg-surface-canvas hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-surface-canvas hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>

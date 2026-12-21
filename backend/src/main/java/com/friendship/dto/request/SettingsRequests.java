@@ -49,6 +49,7 @@ public final class SettingsRequests {
             @NotBlank(message = "Digest frequency is required")
             String digestFrequency,
 
+            @Email(message = "Enter a valid escalation email address")
             @Size(max = 160)
             String escalationEmail,
 

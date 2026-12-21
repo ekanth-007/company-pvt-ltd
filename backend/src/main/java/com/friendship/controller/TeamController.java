@@ -15,10 +15,9 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -44,6 +43,13 @@ public class TeamController {
                 search, department, status, page, pageSize));
     }
 
+    @GetMapping("/assignees")
+    @PreAuthorize("hasAnyAuthority('*', 'team:read', 'projects:write', 'tasks:write')")
+    @Operation(summary = "List active internal staff users available for project/task assignment")
+    public ResponseEntity<java.util.List<java.util.Map<String, Object>>> listAssignableStaff() {
+        return ResponseEntity.ok(employeeWorkspaceService.listAssignableStaff());
+    }
+
     @GetMapping("/{id}")
     @PreAuthorize("hasAnyAuthority('*', 'team:read')")
     @Operation(summary = "Get a team member profile with active tasks and assigned projects")
@@ -51,21 +57,10 @@ public class TeamController {
         return ResponseEntity.ok(employeeWorkspaceService.getTeamMember(id));
     }
 
-    @PostMapping
+    @RequestMapping(method = {RequestMethod.POST, RequestMethod.PUT})
     @PreAuthorize("hasAnyAuthority('*', 'users:write')")
     @Operation(summary = "Create or update an employee team profile for an existing user")
     public ResponseEntity<CrmDetailResponse<TeamMemberDto>> upsertTeamMember(
-            @Valid @RequestBody TeamMemberUpsertRequest request,
-            HttpServletRequest httpRequest
-    ) {
-        return ResponseEntity.ok(employeeWorkspaceService.upsertTeamMember(
-                request, RequestUtils.resolveClientIp(httpRequest)));
-    }
-
-    @PutMapping
-    @PreAuthorize("hasAnyAuthority('*', 'users:write')")
-    @Operation(summary = "Update an employee team profile")
-    public ResponseEntity<CrmDetailResponse<TeamMemberDto>> updateTeamMember(
             @Valid @RequestBody TeamMemberUpsertRequest request,
             HttpServletRequest httpRequest
     ) {

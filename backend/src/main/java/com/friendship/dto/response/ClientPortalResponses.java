@@ -1,5 +1,6 @@
 package com.friendship.dto.response;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -42,7 +43,13 @@ public final class ClientPortalResponses {
             ClientDeliveryLeadDto deliveryLead,
             int milestonesCount,
             int completedMilestonesCount,
-            int deliverablesCount
+            int deliverablesCount,
+            BigDecimal budgetAmount,
+            String currency,
+            BigDecimal advancePaidAmount,
+            BigDecimal paidAmount,
+            BigDecimal remainingAmount,
+            BigDecimal pendingVerificationAmount
     ) {
     }
 

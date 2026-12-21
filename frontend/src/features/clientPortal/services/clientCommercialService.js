@@ -323,10 +323,38 @@ function normalizePaymentRecord(rawPayment, index = 0) {
     razorpayOrderId: safe.razorpayOrderId || null,
     razorpayPaymentId: safe.razorpayPaymentId || null,
     signatureVerified: Boolean(safe.signatureVerified),
+    projectId: safe.projectId ?? null,
+    projectCode: String(safe.projectCode || ''),
+    projectName: String(safe.projectName || ''),
+    invoiceNumber: String(safe.invoiceNumber || ''),
     status: String(safe.status || 'RECORDED')
       .trim()
       .toUpperCase(),
     notes: String(safe.notes || ''),
+  };
+}
+
+function normalizeProjectPaymentBalance(raw) {
+  const safe = stripInternalClientCommercialFields(raw);
+  if (!safe || typeof safe !== 'object') return null;
+  return {
+    projectId: String(safe.projectId ?? ''),
+    projectCode: String(safe.projectCode || ''),
+    projectName: String(safe.projectName || 'Project'),
+    organizationName: String(safe.organizationName || ''),
+    status: String(safe.status || 'ACTIVE')
+      .trim()
+      .toUpperCase(),
+    currency: String(safe.currency || 'INR')
+      .trim()
+      .toUpperCase(),
+    budgetAmount: toNullableNumber(safe.budgetAmount),
+    advancePaidAmount: toNullableNumber(safe.advancePaidAmount) ?? 0,
+    invoicePaidAmount: toNullableNumber(safe.invoicePaidAmount) ?? 0,
+    paidAmount: toNullableNumber(safe.paidAmount) ?? 0,
+    remainingAmount: toNullableNumber(safe.remainingAmount),
+    pendingVerificationAmount: toNullableNumber(safe.pendingVerificationAmount) ?? 0,
+    actionUrl: typeof safe.actionUrl === 'string' ? safe.actionUrl : '',
   };
 }
 
@@ -498,7 +526,8 @@ function extractListPayload(
   const safePage = Math.max(1, Number(params.page) || 1);
   const safePageSize = Math.max(1, Number(params.pageSize) || defaultPageSize);
   const totalItems =
-    Number(safeData.total ?? safeData.totalElements ?? rawList.length) || rawList.length;
+    Number(safeData.totalItems ?? safeData.total ?? safeData.totalElements ?? rawList.length) ||
+    rawList.length;
   const resolvedPageSize =
     Number(safeData.pageSize ?? safeData.size ?? safePageSize) || safePageSize;
   const totalPages =
@@ -613,6 +642,9 @@ export async function listClientInvoices(params = {}) {
       payments: Array.isArray(rawData.payments)
         ? rawData.payments.map(normalizePaymentRecord).filter(Boolean)
         : [],
+      projectBalances: Array.isArray(rawData.projectBalances)
+        ? rawData.projectBalances.map(normalizeProjectPaymentBalance).filter(Boolean)
+        : [],
       pagination,
       mode: 'api',
     };
@@ -631,10 +663,19 @@ export async function submitClientInvoicePayment({ invoiceId, payload }) {
   }
 
   const parsed = clientPaymentSubmissionSchema.parse(payload);
+  const requestBody = {
+    amount: parsed.amount,
+    paymentMethodLabel: parsed.paymentMethodLabel,
+    referenceNumber: parsed.referenceNumber,
+    notes: parsed.notes,
+  };
+  if (parsed.projectId !== undefined) {
+    requestBody.projectId = parsed.projectId;
+  }
   const targetUrl = invoiceId
     ? `${invoicesEndpoint}/${encodeURIComponent(String(invoiceId).trim())}/payments`
     : invoicesEndpoint.replace(/\/invoices\/?$/, '/payments');
-  const response = await http.post(targetUrl, parsed);
+  const response = await http.post(targetUrl, requestBody);
   const rawData = stripInternalClientCommercialFields(response?.data) || {};
   const rawItem = rawData.item || rawData.data || rawData;
   return {

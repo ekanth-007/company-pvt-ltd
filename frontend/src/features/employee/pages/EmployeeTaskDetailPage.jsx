@@ -22,10 +22,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/Input';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Textarea } from '@/components/ui/Textarea';
+import { openAuthenticatedDownload } from '@/services/api/download';
 import {
   useAddEmployeeTaskCommentMutation,
   useEmployeeTaskDetail,
+  useStartEmployeeTaskMutation,
+  useSubmitEmployeeTaskMutation,
   useUpdateEmployeeTaskStatusMutation,
+  useUploadEmployeeTaskAttachmentMutation,
 } from '@/features/employee/hooks/useEmployeeQueries';
 import {
   API_CONTRACT_PENDING_CODE,
@@ -43,17 +47,28 @@ import {
 } from '@/features/tasks/constants/taskVocabulary';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 
+const EMPLOYEE_TRANSITIONS_BY_STATUS = Object.freeze({
+  TODO: ['TODO', 'IN_PROGRESS', 'BLOCKED'],
+  IN_PROGRESS: ['IN_PROGRESS', 'BLOCKED', 'REVIEW'],
+  BLOCKED: ['BLOCKED', 'IN_PROGRESS', 'REVIEW'],
+  REVIEW: ['REVIEW', 'IN_PROGRESS', 'BLOCKED'],
+});
+
 const selectClassName =
   'flex h-10 w-full rounded-md border border-surface-border bg-surface-white px-3 py-2 text-sm text-ink-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-surface-canvas disabled:opacity-60 aria-[invalid=true]:border-red-500';
 
 /**
  * Employee Task Detail page (`/employee/tasks/:id`).
- * Supports permitted status updates and comment submission with clean server validation/error handling.
+ * Supports permitted status updates, progress %, file attachments, review submission, and comments.
  */
 export function EmployeeTaskDetailPage() {
   const { id } = useParams();
   const { toast } = useToast();
   const detailQuery = useEmployeeTaskDetail(id);
+  const [progressPct, setProgressPct] = React.useState(0);
+  const [submissionSummary, setSubmissionSummary] = React.useState('');
+  const [deliverableLink, setDeliverableLink] = React.useState('');
+  const [attachmentFile, setAttachmentFile] = React.useState(null);
 
   const data = detailQuery.data;
   const task = data?.item || null;
@@ -82,8 +97,13 @@ export function EmployeeTaskDetailPage() {
         blockedReason: task.blockedReason || '',
         note: '',
       });
+      setProgressPct(Number(task.progressPercent) || 0);
     }
   }, [task, statusForm]);
+
+  const startMutation = useStartEmployeeTaskMutation();
+  const submitMutation = useSubmitEmployeeTaskMutation();
+  const uploadAttachmentMutation = useUploadEmployeeTaskAttachmentMutation();
 
   const watchedStatus = statusForm.watch('status');
 
@@ -226,18 +246,59 @@ export function EmployeeTaskDetailPage() {
               {task.blockedReason}
             </Alert>
           ) : null}
+          {task.reviewFeedback ? (
+            <Alert
+              variant={task.status === 'REJECTED' ? 'error' : 'info'}
+              title={task.status === 'REJECTED' ? 'Revision Requested by Manager' : 'Reviewer Feedback'}
+            >
+              {task.reviewFeedback}
+            </Alert>
+          ) : null}
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium text-ink-secondary">Completion Progress</span>
+              <span className="font-semibold text-navy-950">{task.progressPercent ?? 0}%</span>
+            </div>
+            <div className="h-2 w-full overflow-hidden rounded-full bg-surface-border">
+              <div
+                className="h-full rounded-full bg-brand-teal"
+                style={{ width: `${Math.min(100, Math.max(0, Number(task.progressPercent) || 0))}%` }}
+              />
+            </div>
+          </div>
+
+          {capabilities.canChangeStatus && ['TODO', 'BLOCKED', 'ON_HOLD', 'REJECTED'].includes(task.status) ? (
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                disabled={startMutation.isPending}
+                onClick={async () => {
+                  try {
+                    await startMutation.mutateAsync(task.id);
+                    toast({ title: 'Task started', description: 'Status moved to In Progress.', variant: 'success' });
+                  } catch (err) {
+                    toast({ title: 'Unable to start task', description: err?.message, variant: 'error' });
+                  }
+                }}
+              >
+                {task.status === 'REJECTED' ? 'Resume Corrections (In Progress)' : 'Start Task'}
+              </Button>
+            </div>
+          ) : null}
         </CardContent>
       </Card>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Update Task Status</CardTitle>
+            <CardTitle className="text-base">Update Progress &amp; Submit Work</CardTitle>
             <CardDescription>
-              Submit permitted progress updates for your assigned task.
+              Update status/progress, report blockers, attach work deliverables, or submit for Project Manager review.
             </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-6">
             {statusMutation.isError ? (
               <Alert variant="error" title="Unable to update status" className="mb-4">
                 {statusMutation.error?.message || 'Status update failed.'}
@@ -246,7 +307,7 @@ export function EmployeeTaskDetailPage() {
 
             <form
               onSubmit={statusForm.handleSubmit((values) =>
-                statusMutation.mutate({ id: task.id, ...values })
+                statusMutation.mutate({ id: task.id, ...values, progressPercent: progressPct })
               )}
               className="space-y-4"
               noValidate
@@ -262,12 +323,25 @@ export function EmployeeTaskDetailPage() {
                   disabled={!capabilities.canChangeStatus || statusMutation.isPending}
                   className={selectClassName}
                 >
-                  {TASK_STATUSES.map((item) => (
+                  {(EMPLOYEE_TRANSITIONS_BY_STATUS[task?.status] || TASK_STATUSES.filter((s) => !['COMPLETED', 'DONE', 'REJECTED'].includes(s))).map((item) => (
                     <option key={item} value={item}>
                       {getTaskStatusMeta(item).label}
                     </option>
                   ))}
                 </select>
+              </FormField>
+
+              <FormField id="employee-task-progress" label={`Progress (${progressPct}%)`}>
+                <Input
+                  id="employee-task-progress"
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={progressPct}
+                  onChange={(e) => setProgressPct(Number(e.target.value))}
+                  disabled={!capabilities.canChangeStatus || statusMutation.isPending}
+                />
               </FormField>
 
               {watchedStatus === 'BLOCKED' ? (
@@ -312,6 +386,87 @@ export function EmployeeTaskDetailPage() {
                 )}
               </Button>
             </form>
+
+            {capabilities.canChangeStatus && ['IN_PROGRESS', 'REJECTED'].includes(task.status) ? (
+              <div className="space-y-3 border-t border-surface-border pt-4">
+                <h4 className="text-xs font-semibold font-mono uppercase text-ink-muted">
+                  Submit Work for Review
+                </h4>
+                <Textarea
+                  rows={2}
+                  value={submissionSummary}
+                  onChange={(e) => setSubmissionSummary(e.target.value)}
+                  placeholder="Describe completed changes or test results..."
+                />
+                <Input
+                  value={deliverableLink}
+                  onChange={(e) => setDeliverableLink(e.target.value)}
+                  placeholder="Optional PR / preview URL..."
+                />
+                <Input
+                  type="file"
+                  aria-label="Attach work file"
+                  onChange={(e) => setAttachmentFile(e.target.files?.[0] || null)}
+                />
+                <Button
+                  type="button"
+                  variant="primary"
+                  disabled={submitMutation.isPending || uploadAttachmentMutation.isPending}
+                  onClick={async () => {
+                    try {
+                      if (attachmentFile) {
+                        await uploadAttachmentMutation.mutateAsync({ id: task.id, file: attachmentFile });
+                        setAttachmentFile(null);
+                      }
+                      await submitMutation.mutateAsync({
+                        id: task.id,
+                        progressPercent: 100,
+                        summary: submissionSummary,
+                        deliverableLink,
+                      });
+                      setSubmissionSummary('');
+                      setDeliverableLink('');
+                      toast({
+                        title: task.status === 'REJECTED' ? 'Corrected work resubmitted' : 'Task submitted for review',
+                        description: 'Your Project Manager has been notified.',
+                        variant: 'success',
+                      });
+                    } catch (err) {
+                      toast({
+                        title: 'Submission failed',
+                        description: err?.message || 'Unable to submit task.',
+                        variant: 'error',
+                      });
+                    }
+                  }}
+                >
+                  {submitMutation.isPending || uploadAttachmentMutation.isPending ? (
+                    <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                  ) : null}
+                  <span>{task.status === 'REJECTED' ? 'Resubmit Corrected Work' : 'Submit for Review'}</span>
+                </Button>
+              </div>
+            ) : null}
+
+            {(task.attachments || []).length > 0 ? (
+              <div className="space-y-1.5 border-t border-surface-border pt-3 text-xs">
+                <h4 className="font-semibold font-mono uppercase text-ink-muted">Uploaded Attachments</h4>
+                {task.attachments.map((att) => (
+                  <div key={att.id} className="flex items-center justify-between rounded border border-surface-border px-2.5 py-1.5">
+                    <span>{att.fileName}</span>
+                    {att.downloadUrl && (
+                      <button
+                        type="button"
+                        onClick={() => openAuthenticatedDownload(att.downloadUrl, att.fileName)}
+                        className="font-medium text-brand-blue hover:underline"
+                      >
+                        Download
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : null}
           </CardContent>
         </Card>
 

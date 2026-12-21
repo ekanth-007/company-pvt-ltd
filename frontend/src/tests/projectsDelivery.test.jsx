@@ -704,4 +704,53 @@ describe('Phase 6 Projects, Milestones & Documents Delivery', () => {
       await user.click(within(previewDialog).getByRole('button', { name: /Close Preview/i }));
     });
   });
+
+  describe('Project budget, advance payment, and remaining balance display', () => {
+    it('displays project budget, advance paid, total paid, and remaining payment due on ProjectDetailPage', async () => {
+      vi.stubEnv('VITE_PROJECTS_ENDPOINT', PROJECTS_ENDPOINT);
+      vi.stubEnv('VITE_DOCUMENTS_ENDPOINT', DOCUMENTS_ENDPOINT);
+
+      vi.spyOn(http, 'get').mockImplementation(async (url) => {
+        if (url === `${PROJECTS_ENDPOINT}/prj-budget-1`) {
+          return {
+            data: {
+              item: {
+                id: 'prj-budget-1',
+                code: 'PRJ-2026-BUD1',
+                name: 'Portal Demo Website',
+                clientName: 'client',
+                status: 'ACTIVE',
+                ownerName: 'Priya',
+                startDate: '2026-12-18',
+                targetEndDate: '2027-02-19',
+                progressPercent: 100,
+                budgetAmount: 50000,
+                currency: 'INR',
+                advancePaidAmount: 25000,
+                invoicePaidAmount: 0,
+                paidAmount: 25000,
+                remainingAmount: 25000,
+                summary: 'Client website build',
+                internalNotes: 'Internal note',
+                team: [],
+              },
+              capabilities: { canUpdate: true, canManageMilestones: true },
+            },
+          };
+        }
+        return { data: { items: [] } };
+      });
+
+      renderProjectRoutes(['/admin/projects/prj-budget-1']);
+
+      expect(await screen.findByRole('heading', { name: 'Portal Demo Website' })).toBeInTheDocument();
+      expect(screen.getByText('Budget & Payment Summary')).toBeInTheDocument();
+      expect(screen.getByText('Project Budget')).toBeInTheDocument();
+      expect(screen.getByText('Advance Paid')).toBeInTheDocument();
+      expect(screen.getByText('Total Paid by Client')).toBeInTheDocument();
+      expect(screen.getByText('Remaining Payment Due')).toBeInTheDocument();
+      expect(screen.getByText('₹50,000.00')).toBeInTheDocument();
+      expect(screen.getAllByText('₹25,000.00').length).toBeGreaterThanOrEqual(3);
+    });
+  });
 });

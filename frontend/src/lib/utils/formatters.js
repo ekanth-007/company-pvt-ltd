@@ -17,6 +17,16 @@ export function formatDate(value, options = { dateStyle: 'medium' }) {
 }
 
 /**
+ * Format an ISO timestamp into a readable date and time.
+ * @param {string|Date|null|undefined} value
+ * @param {Intl.DateTimeFormatOptions} [options]
+ * @returns {string}
+ */
+export function formatDateTime(value, options = { dateStyle: 'medium', timeStyle: 'short' }) {
+  return formatDate(value, options);
+}
+
+/**
  * Format a backend-provided monetary amount for display only.
  * @param {number|string|null|undefined} amount
  * @param {string} [currency='INR']

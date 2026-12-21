@@ -149,6 +149,7 @@ function normalizeCapabilities(rawCapabilities, fallback = false) {
     canEdit: Boolean(cap.canEdit ?? fallback),
     canSubmitForApproval: Boolean(cap.canSubmitForApproval ?? fallback),
     canApprove: Boolean(cap.canApprove ?? fallback),
+    canReject: Boolean(cap.canReject ?? cap.canApprove ?? fallback),
     canSend: Boolean(cap.canSend ?? fallback),
     hasVersionHistory: Boolean(cap.hasVersionHistory ?? fallback),
   };
@@ -199,7 +200,7 @@ export async function listQuotations({
           : [];
 
   const items = rawList.map(normalizeQuotation).filter(Boolean);
-  const total = Number(data.total ?? data.totalElements ?? items.length) || items.length;
+  const total = Number(data.totalItems ?? data.total ?? data.totalElements ?? items.length) || items.length;
   const resolvedPageSize = Number(data.pageSize ?? data.size ?? safePageSize) || safePageSize;
   const totalPages =
     Number(data.totalPages) || Math.max(1, Math.ceil(total / Math.max(1, resolvedPageSize)));
@@ -365,6 +366,29 @@ export async function approveQuotation({ id, comment = '' }) {
   }
 
   const response = await http.post(`${endpoint}/${encodeURIComponent(safeId)}/approve`, {
+    comment: String(comment || '').trim() || undefined,
+  });
+  const data = response?.data || {};
+  const candidate = data.item || data.quotation || data.data || data;
+  return {
+    item: normalizeQuotation(candidate),
+    capabilities: normalizeCapabilities(data.capabilities ?? candidate?.capabilities, false),
+    mode: 'api',
+  };
+}
+
+/**
+ * Reject a pending or sent quotation when permitted by backend.
+ */
+export async function rejectQuotation({ id, comment = '' }) {
+  const { endpoint } = getSalesServiceConfig();
+  const safeId = String(id || '').trim();
+
+  if (!endpoint) {
+    throw createPendingContractError('Rejecting quotation');
+  }
+
+  const response = await http.post(`${endpoint}/${encodeURIComponent(safeId)}/reject`, {
     comment: String(comment || '').trim() || undefined,
   });
   const data = response?.data || {};

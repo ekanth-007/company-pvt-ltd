@@ -2,7 +2,7 @@ import * as React from 'react';
 import { Link } from 'react-router-dom';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
-import { ArrowUpRight, IndianRupee, Loader2, Save } from 'lucide-react';
+import { ArrowUpRight, IndianRupee, Loader2, RefreshCw, Save } from 'lucide-react';
 import { Alert } from '@/components/feedback/Alert';
 import { useOptionalToast } from '@/components/feedback/ToastProvider';
 import { FormField } from '@/components/forms/FormField';
@@ -79,6 +79,13 @@ export function WebsitePlanPricesCard({ className }) {
         variant: 'success',
       });
     },
+    onError: (error) => {
+      toastContext?.toast?.({
+        title: 'Unable to update website prices',
+        description: error?.message || 'Failed to save website plan prices.',
+        variant: 'error',
+      });
+    },
   });
 
   if (!isSuperAdmin) {
@@ -96,7 +103,7 @@ export function WebsitePlanPricesCard({ className }) {
     });
   }
 
-  const canSave = !cmsQuery.isLoading && !updateMutation.isPending;
+  const canSave = !cmsQuery.isLoading && !cmsQuery.isError && !updateMutation.isPending;
 
   return (
     <Card className={cn('border-brand-blue/25 bg-surface-white', className)}>
@@ -104,7 +111,7 @@ export function WebsitePlanPricesCard({ className }) {
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <CardTitle className="flex items-center gap-2 text-lg text-navy-950">
-              <IndianRupee className="h-4 w-4 text-brand-blue" />
+              <IndianRupee className="h-4 w-4 text-brand-blue" aria-hidden="true" />
               <span>Custom Website Plan Pricing</span>
             </CardTitle>
             <Badge variant="info">Super Admin Only</Badge>
@@ -115,17 +122,31 @@ export function WebsitePlanPricesCard({ className }) {
           </CardDescription>
         </div>
 
-        <Button asChild variant="outline" size="sm" className="shrink-0">
+        <Button asChild variant="outline" size="md" className="shrink-0">
           <Link to="/pricing" target="_blank" rel="noreferrer">
             <span>View Public Pricing</span>
-            <ArrowUpRight className="ml-1.5 h-3.5 w-3.5" />
+            <ArrowUpRight className="ml-1.5 h-3.5 w-3.5" aria-hidden="true" />
           </Link>
         </Button>
       </CardHeader>
 
       <CardContent className="space-y-4">
         {cmsQuery.isError ? (
-          <Alert variant="error" title="Unable to load current website prices">
+          <Alert
+            variant="error"
+            title="Unable to load current website prices"
+            action={
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => cmsQuery.refetch()}
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Retry</span>
+              </Button>
+            }
+          >
             {cmsQuery.error?.message || 'Failed to read CMS settings.'}
           </Alert>
         ) : null}
@@ -163,12 +184,12 @@ export function WebsitePlanPricesCard({ className }) {
             <Button type="submit" disabled={!canSave}>
               {updateMutation.isPending ? (
                 <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
                   Saving Prices...
                 </>
               ) : (
                 <>
-                  <Save className="mr-2 h-4 w-4" />
+                  <Save className="mr-2 h-4 w-4" aria-hidden="true" />
                   Save Website Prices
                 </>
               )}

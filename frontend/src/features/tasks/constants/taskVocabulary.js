@@ -14,9 +14,13 @@ export const TASK_ENUM_CONFIRMATION_NOTE =
 export const TASK_STATUSES = Object.freeze([
   'TODO',
   'IN_PROGRESS',
+  'REVIEW',
   'IN_REVIEW',
   'TESTING',
   'BLOCKED',
+  'ON_HOLD',
+  'REJECTED',
+  'COMPLETED',
   'DONE',
 ]);
 
@@ -32,6 +36,12 @@ export const TASK_STATUS_META = Object.freeze({
     label: 'In Progress',
     variant: 'info',
     description: 'Actively being worked on by the assignee.',
+  },
+  REVIEW: {
+    value: 'REVIEW',
+    label: 'Under Review',
+    variant: 'accent',
+    description: 'Submitted by assignee and awaiting Project Manager review.',
   },
   IN_REVIEW: {
     value: 'IN_REVIEW',
@@ -50,6 +60,24 @@ export const TASK_STATUS_META = Object.freeze({
     label: 'Blocked',
     variant: 'danger',
     description: 'Blocked by an unresolved dependency or decision.',
+  },
+  ON_HOLD: {
+    value: 'ON_HOLD',
+    label: 'On Hold',
+    variant: 'warning',
+    description: 'Paused temporarily pending direction.',
+  },
+  REJECTED: {
+    value: 'REJECTED',
+    label: 'Changes Requested',
+    variant: 'danger',
+    description: 'Returned by reviewer for corrections.',
+  },
+  COMPLETED: {
+    value: 'COMPLETED',
+    label: 'Completed',
+    variant: 'success',
+    description: 'Approved and completed.',
   },
   DONE: {
     value: 'DONE',
@@ -194,7 +222,7 @@ export function isTaskOverdue(task, referenceDate = new Date()) {
   const status = String(task.status || '')
     .trim()
     .toUpperCase();
-  if (status === 'DONE') return false;
+  if (status === 'DONE' || status === 'COMPLETED') return false;
 
   if (typeof task.isOverdue === 'boolean') {
     return task.isOverdue;

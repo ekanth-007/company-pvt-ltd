@@ -96,7 +96,11 @@ public final class ClientCommercialResponses {
             String razorpayOrderId,
             String razorpayPaymentId,
             BigDecimal refundedAmount,
-            boolean signatureVerified
+            boolean signatureVerified,
+            Long projectId,
+            String projectCode,
+            String projectName,
+            String invoiceNumber
     ) {
         public static ClientPaymentRecordDto fromEntity(com.friendship.entity.Payment p) {
             return new ClientPaymentRecordDto(
@@ -113,9 +117,30 @@ public final class ClientCommercialResponses {
                     p.getRazorpayOrderId(),
                     p.getRazorpayPaymentId(),
                     p.getRefundedAmount() != null ? p.getRefundedAmount() : BigDecimal.ZERO,
-                    p.isSignatureVerified()
+                    p.isSignatureVerified(),
+                    p.getProject() != null ? p.getProject().getId() : null,
+                    p.getProject() != null ? p.getProject().getCode() : null,
+                    p.getProject() != null ? p.getProject().getName() : null,
+                    p.getInvoice() != null ? p.getInvoice().getInvoiceNumber() : null
             );
         }
+    }
+
+    public record ClientProjectPaymentBalanceDto(
+            Long projectId,
+            String projectCode,
+            String projectName,
+            String organizationName,
+            String status,
+            String currency,
+            BigDecimal budgetAmount,
+            BigDecimal advancePaidAmount,
+            BigDecimal invoicePaidAmount,
+            BigDecimal paidAmount,
+            BigDecimal remainingAmount,
+            BigDecimal pendingVerificationAmount,
+            String actionUrl
+    ) {
     }
 
     public record ClientInvoiceViewDto(

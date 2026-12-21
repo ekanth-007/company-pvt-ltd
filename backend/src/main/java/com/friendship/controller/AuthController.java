@@ -80,6 +80,7 @@ public class AuthController {
         String rawRefreshToken = resolveBodyOrCookieRefreshToken(request, httpRequest);
         return ResponseEntity.ok(authService.signOut(
                 rawRefreshToken,
+                httpRequest,
                 httpResponse,
                 RequestUtils.resolveClientIp(httpRequest)
         ));
@@ -136,6 +137,9 @@ public class AuthController {
     private String resolveBodyOrCookieRefreshToken(RefreshTokenRequest request, HttpServletRequest httpRequest) {
         if (request != null && request.refreshToken() != null && !request.refreshToken().isBlank()) {
             return request.refreshToken().trim();
+        }
+        if ("tab".equalsIgnoreCase(httpRequest.getHeader("X-Auth-Mode"))) {
+            return null;
         }
         Cookie[] cookies = httpRequest.getCookies();
         if (cookies == null) {

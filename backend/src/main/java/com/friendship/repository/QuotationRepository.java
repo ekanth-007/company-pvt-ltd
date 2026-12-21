@@ -11,4 +11,6 @@ public interface QuotationRepository extends JpaRepository<Quotation, Long>, Jpa
     Optional<Quotation> findByIdAndDeletedAtIsNull(Long id);
 
     List<Quotation> findByOrganizationIdAndDeletedAtIsNullOrderByUpdatedAtDesc(Long organizationId);
+
+    List<Quotation> findByOrganizationId(Long organizationId);
 }

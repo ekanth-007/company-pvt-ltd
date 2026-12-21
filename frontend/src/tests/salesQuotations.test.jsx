@@ -574,4 +574,127 @@ describe('Phase 5 Sales & Quotations', () => {
     expect(getSpy).toHaveBeenCalledTimes(1);
     expect(postSpy).not.toHaveBeenCalled();
   });
+
+  it('validates opportunityId and validity dates, and updates instead of duplicating on subsequent save after create', async () => {
+    vi.stubEnv('VITE_SALES_QUOTATIONS_ENDPOINT', ENDPOINT);
+    const user = userEvent.setup();
+
+    const postSpy = vi.spyOn(http, 'post').mockResolvedValue({
+      data: {
+        item: {
+          id: 'qt-601',
+          quotationNumber: 'QT-2026-0601',
+          version: 1,
+          title: 'Security Baseline Review',
+          clientName: 'Konkan Marine Logistics',
+          status: 'DRAFT',
+          currency: 'INR',
+          subtotal: 50000,
+          discountTotal: 0,
+          taxTotal: 9000,
+          grandTotal: 59000,
+          balance: 59000,
+          paymentStatus: 'NOT_INVOICED',
+          items: [
+            {
+              id: 'li-601-1',
+              itemName: 'Security Review',
+              quantity: 1,
+              unitPrice: 50000,
+              taxCode: 'GST_18',
+              discountCode: 'NONE',
+              lineTotal: 59000,
+            },
+          ],
+        },
+        capabilities: { canEdit: true, canSubmitForApproval: true },
+      },
+    });
+    const putSpy = vi.spyOn(http, 'put').mockResolvedValue({
+      data: {
+        item: {
+          id: 'qt-601',
+          quotationNumber: 'QT-2026-0601',
+          version: 2,
+          title: 'Security Baseline Review v2',
+          clientName: 'Konkan Marine Logistics',
+          status: 'DRAFT',
+          currency: 'INR',
+          subtotal: 50000,
+          discountTotal: 0,
+          taxTotal: 9000,
+          grandTotal: 59000,
+          balance: 59000,
+          paymentStatus: 'NOT_INVOICED',
+          items: [
+            {
+              id: 'li-601-1',
+              itemName: 'Security Review',
+              quantity: 1,
+              unitPrice: 50000,
+              taxCode: 'GST_18',
+              discountCode: 'NONE',
+              lineTotal: 59000,
+            },
+          ],
+        },
+        capabilities: { canEdit: true, canSubmitForApproval: true },
+      },
+    });
+
+    renderSalesApp(['/admin/sales/quotations/new']);
+
+    await user.type(screen.getByLabelText(/Quotation title/i), 'Security Baseline Review');
+    await user.type(screen.getByLabelText(/Client \/ organization/i), 'Konkan Marine Logistics');
+    await user.type(screen.getByLabelText(/Linked opportunity ID/i), 'OPP-INVALID');
+    await user.type(screen.getByLabelText(/Issue date/i), '2026-12-20');
+    await user.type(screen.getByLabelText(/Valid until/i), '2026-12-10');
+    await user.type(screen.getByLabelText(/Item name/i), 'Security Review');
+    await user.type(screen.getByLabelText(/Unit price input/i), '50000');
+
+    await user.click(
+      screen.getByRole('button', { name: /Create Quotation & Calculate via Server/i })
+    );
+
+    expect(
+      await screen.findByText(/Opportunity ID must be a positive numeric ID/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Valid until date cannot be earlier than issue date/i)
+    ).toBeInTheDocument();
+    expect(postSpy).not.toHaveBeenCalled();
+
+    // Fix invalid inputs and create quotation
+    const oppInput = screen.getByLabelText(/Linked opportunity ID/i);
+    await user.clear(oppInput);
+    await user.type(oppInput, '101');
+    const validUntilInput = screen.getByLabelText(/Valid until/i);
+    await user.clear(validUntilInput);
+    await user.type(validUntilInput, '2026-12-30');
+
+    await user.click(
+      screen.getByRole('button', { name: /Create Quotation & Calculate via Server/i })
+    );
+
+    await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(1));
+    expect(postSpy).toHaveBeenCalledWith(
+      ENDPOINT,
+      expect.objectContaining({ opportunityId: 101 })
+    );
+
+    // Clicking save a second time on the same page updates qt-601 via PUT instead of POST duplicate
+    const titleInput = screen.getByLabelText(/Quotation title/i);
+    await user.clear(titleInput);
+    await user.type(titleInput, 'Security Baseline Review v2');
+    await user.click(
+      screen.getByRole('button', { name: /Create Quotation & Calculate via Server/i })
+    );
+
+    await waitFor(() => expect(putSpy).toHaveBeenCalledTimes(1));
+    expect(postSpy).toHaveBeenCalledTimes(1);
+    expect(putSpy).toHaveBeenCalledWith(
+      `${ENDPOINT}/qt-601`,
+      expect.objectContaining({ title: 'Security Baseline Review v2' })
+    );
+  });
 });

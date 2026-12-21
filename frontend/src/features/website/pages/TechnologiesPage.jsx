@@ -1,5 +1,4 @@
 import * as React from 'react';
-import { Alert } from '@/components/feedback/Alert';
 import { CtaBanner } from '@/features/website/components/CtaBanner';
 import { PageHero } from '@/features/website/components/PageHero';
 import { SeoHead } from '@/features/website/components/SeoHead';
@@ -29,16 +28,6 @@ export function TechnologiesPage() {
         primaryAction={{ label: 'Discuss Your Architecture', to: '/contact' }}
         secondaryAction={{ label: 'IT Consulting', to: '/it-consulting' }}
       />
-
-      <section aria-label="Technology listing disclaimer" className="home-blueprint__container">
-        <Alert
-          variant="info"
-          title={TECHNOLOGIES_CONTENT.disclaimer.title}
-          className="rounded-none border-[color:var(--bp-rule-dark)] bg-[color:var(--bp-whiteprint-alt)] text-[color:var(--bp-ink-dark)]"
-        >
-          {TECHNOLOGIES_CONTENT.disclaimer.description}
-        </Alert>
-      </section>
 
       <section aria-labelledby="tech-categories-heading" className="home-blueprint__container">
         <div className="max-w-2xl space-y-2 border-b-2 border-[color:var(--bp-rule-dark-strong)] pb-6">
@@ -77,7 +66,7 @@ export function TechnologiesPage() {
                   >
                     <span
                       aria-hidden="true"
-                      className="mt-2 h-1.5 w-1.5 shrink-0 bg-[color:var(--bp-accent-signal)]"
+                      className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[color:var(--color-primary)]"
                     />
                     <span>{item}</span>
                   </li>

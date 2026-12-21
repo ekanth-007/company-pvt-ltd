@@ -71,6 +71,7 @@ export const PAYMENT_STATUS_META = Object.freeze({
   NOT_INVOICED: { value: 'NOT_INVOICED', label: 'Not Invoiced', variant: 'neutral' },
   UNPAID: { value: 'UNPAID', label: 'Unpaid', variant: 'warning' },
   PARTIAL: { value: 'PARTIAL', label: 'Partially Paid', variant: 'info' },
+  PARTIALLY_PAID: { value: 'PARTIALLY_PAID', label: 'Partially Paid', variant: 'info' },
   PAID: { value: 'PAID', label: 'Paid', variant: 'success' },
   OVERDUE: { value: 'OVERDUE', label: 'Overdue', variant: 'danger' },
   VOID: { value: 'VOID', label: 'Void', variant: 'neutral' },
@@ -88,6 +89,7 @@ export const QUOTATION_TAX_CODE_OPTIONS = Object.freeze([
   { value: 'GST_5', label: 'GST_5 (Lower 5%)' },
   { value: 'ZERO_TAX', label: 'ZERO_TAX (0% / Export)' },
   { value: 'EXEMPT', label: 'EXEMPT (Tax Exempt)' },
+  { value: 'NONE', label: 'NONE (0% Tax)' },
 ]);
 
 export const QUOTATION_DISCOUNT_CODE_OPTIONS = Object.freeze([

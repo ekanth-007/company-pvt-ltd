@@ -32,6 +32,10 @@ public class DocumentRecord extends BaseAuditEntity {
     private Project project;
 
     @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "project_request_id")
+    private ProjectRequest projectRequest;
+
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "milestone_id")
     private Milestone milestone;
 

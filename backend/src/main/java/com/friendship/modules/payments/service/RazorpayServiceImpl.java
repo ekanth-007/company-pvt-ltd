@@ -103,7 +103,7 @@ public class RazorpayServiceImpl implements RazorpayService {
             log.error("Razorpay createRefund failed for paymentId={}: {}", razorpayPaymentId, ex.getMessage());
             throw new BusinessRuleException(
                     "RAZORPAY_REFUND_FAILED",
-                    "Unable to process Razorpay refund: " + ex.getMessage()
+                    "Unable to process Razorpay refund at the gateway. Please verify transaction status and retry."
             );
         }
     }

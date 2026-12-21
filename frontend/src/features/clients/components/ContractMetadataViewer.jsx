@@ -15,6 +15,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/Dialog';
+import { LazyFrame } from '@/components/ui/LazyFrame';
 import { Skeleton } from '@/components/ui/Skeleton';
 import {
   CONTRACT_STATUS_LABELS,
@@ -22,6 +23,7 @@ import {
   PAYMENT_STATUS_LABELS,
   PAYMENT_STATUS_VARIANTS,
 } from '@/features/clients/schemas/clientSchemas';
+import { openAuthenticatedDownload } from '@/services/api/download';
 import { requestContractDownload } from '@/features/clients/services/clientsService';
 import { formatCurrencyDisplay, formatDate } from '@/lib/utils/formatters';
 
@@ -98,8 +100,8 @@ export function ContractMetadataViewer({ contract, isLoading = false, error = nu
     setDownloading(true);
     try {
       const result = await requestContractDownload(contract);
-      if (result.url && typeof window !== 'undefined') {
-        window.open(result.url, '_blank', 'noopener,noreferrer');
+      if (result.url) {
+        await openAuthenticatedDownload(result.url, result.fileName);
       }
       toast({
         title: 'Document download ready',
@@ -244,13 +246,14 @@ export function ContractMetadataViewer({ contract, isLoading = false, error = nu
             </div>
 
             {documentMeta.previewUrl ? (
-              <div className="overflow-hidden rounded-md border border-surface-border bg-surface-canvas">
-                <iframe
-                  src={documentMeta.previewUrl}
-                  title={`Preview of ${documentMeta.fileName || contract.title}`}
-                  className="h-72 w-full"
-                />
-              </div>
+              <LazyFrame
+                type="iframe"
+                src={documentMeta.previewUrl}
+                title={`Preview of ${documentMeta.fileName || contract.title}`}
+                aspectRatio="auto"
+                eager
+                className="h-72 w-full rounded-md"
+              />
             ) : (
               <div
                 role="region"

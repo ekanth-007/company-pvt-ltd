@@ -1,95 +1,386 @@
+import * as React from 'react';
 import { createBrowserRouter } from 'react-router-dom';
-import { PublicLayout } from '@/app/layouts/PublicLayout';
 import { AdminLayout } from '@/app/layouts/AdminLayout';
-import { EmployeeLayout } from '@/app/layouts/EmployeeLayout';
 import { ClientLayout } from '@/app/layouts/ClientLayout';
+import { EmployeeLayout } from '@/app/layouts/EmployeeLayout';
+import { PublicLayout } from '@/app/layouts/PublicLayout';
+import { RouteLoadingFallback } from '@/components/feedback/RouteLoadingFallback';
 import { RouteGuard } from '@/features/auth/components/RouteGuard';
-import { ClientRegisterPage } from '@/features/auth/pages/ClientRegisterPage';
-import { ForgotPasswordPage } from '@/features/auth/pages/ForgotPasswordPage';
 import { NotFoundPage } from '@/features/auth/pages/NotFoundPage';
-import { ResetPasswordPage } from '@/features/auth/pages/ResetPasswordPage';
 import { SessionExpiredPage } from '@/features/auth/pages/SessionExpiredPage';
-import { SignInPage } from '@/features/auth/pages/SignInPage';
 import { UnauthorizedPage } from '@/features/auth/pages/UnauthorizedPage';
-import { ClientDetailPage } from '@/features/clients/pages/ClientDetailPage';
-import { ClientsDirectoryPage } from '@/features/clients/pages/ClientsDirectoryPage';
-import { ActivitiesPage } from '@/features/crm/pages/ActivitiesPage';
-import { ContactDetailPage } from '@/features/crm/pages/ContactDetailPage';
-import { ContactsDirectoryPage } from '@/features/crm/pages/ContactsDirectoryPage';
-import { CrmWorkspacePage } from '@/features/crm/pages/CrmWorkspacePage';
-import { EnquiriesListPage } from '@/features/crm/pages/EnquiriesListPage';
-import { EnquiryDetailPage } from '@/features/crm/pages/EnquiryDetailPage';
-import { LeadDetailPage } from '@/features/crm/pages/LeadDetailPage';
-import { LeadsListPage } from '@/features/crm/pages/LeadsListPage';
-import { OpportunitiesPipelinePage } from '@/features/crm/pages/OpportunitiesPipelinePage';
-import { OpportunityDetailPage } from '@/features/crm/pages/OpportunityDetailPage';
-import { OrganizationDetailPage } from '@/features/crm/pages/OrganizationDetailPage';
-import { OrganizationsDirectoryPage } from '@/features/crm/pages/OrganizationsDirectoryPage';
-import { DocumentsLibraryPage } from '@/features/projects/pages/DocumentsLibraryPage';
-import { ProjectDetailPage } from '@/features/projects/pages/ProjectDetailPage';
-import { ProjectsListPage } from '@/features/projects/pages/ProjectsListPage';
-import { QuotationDetailPage } from '@/features/sales/pages/QuotationDetailPage';
-import { QuotationFormPage } from '@/features/sales/pages/QuotationFormPage';
-import { QuotationsListPage } from '@/features/sales/pages/QuotationsListPage';
-import { BillingOverviewPage } from '@/features/billing/pages/BillingOverviewPage';
-import { InvoiceDetailPage } from '@/features/billing/pages/InvoiceDetailPage';
-import { NotificationsCenterPage } from '@/features/notifications/pages/NotificationsCenterPage';
-import { ReportsAnalyticsPage } from '@/features/reports/pages/ReportsAnalyticsPage';
-import { SupportTicketDetailPage } from '@/features/support/pages/SupportTicketDetailPage';
-import { SupportTicketsPage } from '@/features/support/pages/SupportTicketsPage';
-import { AdminProfilePage } from '@/features/settings/pages/AdminProfilePage';
-import { OrganizationSettingsPage } from '@/features/settings/pages/OrganizationSettingsPage';
-import { UsersRolesPage } from '@/features/settings/pages/UsersRolesPage';
-import { TaskDetailPage } from '@/features/tasks/pages/TaskDetailPage';
-import { TasksWorkspacePage } from '@/features/tasks/pages/TasksWorkspacePage';
 import { ConnectedDashboard } from '@/features/dashboard/components/ConnectedDashboard';
 import { PortalModuleShell } from '@/features/dashboard/components/PortalModuleShell';
-import { AdminDashboardPage } from '@/features/dashboard/pages/AdminDashboardPage';
-import { ClientDashboardPage } from '@/features/dashboard/pages/ClientDashboardPage';
-import { EmployeeDashboardPage } from '@/features/dashboard/pages/EmployeeDashboardPage';
-import { EmployeeAttendancePage } from '@/features/employee/pages/EmployeeAttendancePage';
-import { EmployeeDocumentsPage } from '@/features/employee/pages/EmployeeDocumentsPage';
-import { EmployeeLeavePage } from '@/features/employee/pages/EmployeeLeavePage';
-import { EmployeeNotificationsPage } from '@/features/employee/pages/EmployeeNotificationsPage';
-import { EmployeeProfilePage } from '@/features/employee/pages/EmployeeProfilePage';
-import { EmployeeProjectDetailPage } from '@/features/employee/pages/EmployeeProjectDetailPage';
-import { EmployeeProjectsPage } from '@/features/employee/pages/EmployeeProjectsPage';
-import { EmployeeTaskDetailPage } from '@/features/employee/pages/EmployeeTaskDetailPage';
-import { EmployeeTasksPage } from '@/features/employee/pages/EmployeeTasksPage';
-import { ClientApprovalsPage } from '@/features/clientPortal/pages/ClientApprovalsPage';
-import { ClientBillingPage } from '@/features/clientPortal/pages/ClientBillingPage';
-import { ClientDocumentsPage } from '@/features/clientPortal/pages/ClientDocumentsPage';
-import { ClientNotificationsPage } from '@/features/clientPortal/pages/ClientNotificationsPage';
-import { ClientProfilePage } from '@/features/clientPortal/pages/ClientProfilePage';
-import { ClientProjectDetailPage } from '@/features/clientPortal/pages/ClientProjectDetailPage';
-import { ClientProjectsPage } from '@/features/clientPortal/pages/ClientProjectsPage';
-import { ClientSupportDetailPage } from '@/features/clientPortal/pages/ClientSupportDetailPage';
-import { ClientSupportPage } from '@/features/clientPortal/pages/ClientSupportPage';
-import { TeamDirectoryPage } from '@/features/team/pages/TeamDirectoryPage';
-import { AboutPage } from '@/features/website/pages/AboutPage';
-import { BlogDetailPage } from '@/features/website/pages/BlogDetailPage';
-import { BlogPage } from '@/features/website/pages/BlogPage';
-import { CareerDetailPage } from '@/features/website/pages/CareerDetailPage';
-import { CareersPage } from '@/features/website/pages/CareersPage';
-import { CaseStudiesPage } from '@/features/website/pages/CaseStudiesPage';
-import { CaseStudyDetailPage } from '@/features/website/pages/CaseStudyDetailPage';
-import { ContactPage } from '@/features/website/pages/ContactPage';
-import { FaqPage } from '@/features/website/pages/FaqPage';
 import { HomePage } from '@/features/website/pages/HomePage';
-import { IndustriesPage } from '@/features/website/pages/IndustriesPage';
-import { ItConsultingPage } from '@/features/website/pages/ItConsultingPage';
-import { PortfolioPage } from '@/features/website/pages/PortfolioPage';
-import { PricingPage } from '@/features/website/pages/PricingPage';
-import { PrivacyPage } from '@/features/website/pages/PrivacyPage';
-import { ServiceDetailPage } from '@/features/website/pages/ServiceDetailPage';
-import { ServicesPage } from '@/features/website/pages/ServicesPage';
-import { TechnologiesPage } from '@/features/website/pages/TechnologiesPage';
-import { TermsPage } from '@/features/website/pages/TermsPage';
-import { PORTALS } from '@/lib/constants/roles';
+import { PORTALS, ROLES } from '@/lib/constants/roles';
+
+function lazyRoute(loader, exportName) {
+  const LazyComponent = React.lazy(async () => {
+    const mod = await loader();
+    return { default: mod[exportName] };
+  });
+
+  return function LazyRouteElement(props) {
+    return (
+      <React.Suspense fallback={<RouteLoadingFallback />}>
+        <LazyComponent {...props} />
+      </React.Suspense>
+    );
+  };
+}
+
+// Auth pages
+const ClientRegisterPage = lazyRoute(
+  () => import('@/features/auth/pages/ClientRegisterPage'),
+  'ClientRegisterPage'
+);
+const ForgotPasswordPage = lazyRoute(
+  () => import('@/features/auth/pages/ForgotPasswordPage'),
+  'ForgotPasswordPage'
+);
+const ResetPasswordPage = lazyRoute(
+  () => import('@/features/auth/pages/ResetPasswordPage'),
+  'ResetPasswordPage'
+);
+const SignInPage = lazyRoute(() => import('@/features/auth/pages/SignInPage'), 'SignInPage');
+
+// Public website secondary pages (HomePage stays eager for LCP)
+const AboutPage = lazyRoute(() => import('@/features/website/pages/AboutPage'), 'AboutPage');
+const BlogDetailPage = lazyRoute(
+  () => import('@/features/website/pages/BlogDetailPage'),
+  'BlogDetailPage'
+);
+const BlogPage = lazyRoute(() => import('@/features/website/pages/BlogPage'), 'BlogPage');
+const CareerDetailPage = lazyRoute(
+  () => import('@/features/website/pages/CareerDetailPage'),
+  'CareerDetailPage'
+);
+const CareersPage = lazyRoute(() => import('@/features/website/pages/CareersPage'), 'CareersPage');
+const CaseStudiesPage = lazyRoute(
+  () => import('@/features/website/pages/CaseStudiesPage'),
+  'CaseStudiesPage'
+);
+const CaseStudyDetailPage = lazyRoute(
+  () => import('@/features/website/pages/CaseStudyDetailPage'),
+  'CaseStudyDetailPage'
+);
+const ContactPage = lazyRoute(() => import('@/features/website/pages/ContactPage'), 'ContactPage');
+const FaqPage = lazyRoute(() => import('@/features/website/pages/FaqPage'), 'FaqPage');
+const IndustriesPage = lazyRoute(
+  () => import('@/features/website/pages/IndustriesPage'),
+  'IndustriesPage'
+);
+const ItConsultingPage = lazyRoute(
+  () => import('@/features/website/pages/ItConsultingPage'),
+  'ItConsultingPage'
+);
+const PortfolioPage = lazyRoute(
+  () => import('@/features/website/pages/PortfolioPage'),
+  'PortfolioPage'
+);
+const PricingPage = lazyRoute(() => import('@/features/website/pages/PricingPage'), 'PricingPage');
+const PrivacyPage = lazyRoute(() => import('@/features/website/pages/PrivacyPage'), 'PrivacyPage');
+const ServiceDetailPage = lazyRoute(
+  () => import('@/features/website/pages/ServiceDetailPage'),
+  'ServiceDetailPage'
+);
+const ServicesPage = lazyRoute(
+  () => import('@/features/website/pages/ServicesPage'),
+  'ServicesPage'
+);
+const TechnologiesPage = lazyRoute(
+  () => import('@/features/website/pages/TechnologiesPage'),
+  'TechnologiesPage'
+);
+const TermsPage = lazyRoute(() => import('@/features/website/pages/TermsPage'), 'TermsPage');
+
+// Admin portal pages
+const AdminDashboardPage = lazyRoute(
+  () => import('@/features/dashboard/pages/AdminDashboardPage'),
+  'AdminDashboardPage'
+);
+const AdminBlogsPage = lazyRoute(
+  () => import('@/features/blogs/pages/AdminBlogsPage'),
+  'AdminBlogsPage'
+);
+const AdminAttendancePage = lazyRoute(
+  () => import('@/features/attendance/pages/AdminAttendancePage'),
+  'AdminAttendancePage'
+);
+const ClientDetailPage = lazyRoute(
+  () => import('@/features/clients/pages/ClientDetailPage'),
+  'ClientDetailPage'
+);
+const ClientsDirectoryPage = lazyRoute(
+  () => import('@/features/clients/pages/ClientsDirectoryPage'),
+  'ClientsDirectoryPage'
+);
+const ActivitiesPage = lazyRoute(
+  () => import('@/features/crm/pages/ActivitiesPage'),
+  'ActivitiesPage'
+);
+const ContactDetailPage = lazyRoute(
+  () => import('@/features/crm/pages/ContactDetailPage'),
+  'ContactDetailPage'
+);
+const ContactsDirectoryPage = lazyRoute(
+  () => import('@/features/crm/pages/ContactsDirectoryPage'),
+  'ContactsDirectoryPage'
+);
+const CrmWorkspacePage = lazyRoute(
+  () => import('@/features/crm/pages/CrmWorkspacePage'),
+  'CrmWorkspacePage'
+);
+const EnquiriesListPage = lazyRoute(
+  () => import('@/features/crm/pages/EnquiriesListPage'),
+  'EnquiriesListPage'
+);
+const EnquiryDetailPage = lazyRoute(
+  () => import('@/features/crm/pages/EnquiryDetailPage'),
+  'EnquiryDetailPage'
+);
+const LeadDetailPage = lazyRoute(
+  () => import('@/features/crm/pages/LeadDetailPage'),
+  'LeadDetailPage'
+);
+const LeadsListPage = lazyRoute(() => import('@/features/crm/pages/LeadsListPage'), 'LeadsListPage');
+const OpportunitiesPipelinePage = lazyRoute(
+  () => import('@/features/crm/pages/OpportunitiesPipelinePage'),
+  'OpportunitiesPipelinePage'
+);
+const OpportunityDetailPage = lazyRoute(
+  () => import('@/features/crm/pages/OpportunityDetailPage'),
+  'OpportunityDetailPage'
+);
+const OrganizationDetailPage = lazyRoute(
+  () => import('@/features/crm/pages/OrganizationDetailPage'),
+  'OrganizationDetailPage'
+);
+const OrganizationsDirectoryPage = lazyRoute(
+  () => import('@/features/crm/pages/OrganizationsDirectoryPage'),
+  'OrganizationsDirectoryPage'
+);
+const DocumentsLibraryPage = lazyRoute(
+  () => import('@/features/projects/pages/DocumentsLibraryPage'),
+  'DocumentsLibraryPage'
+);
+const ProjectDetailPage = lazyRoute(
+  () => import('@/features/projects/pages/ProjectDetailPage'),
+  'ProjectDetailPage'
+);
+const ProjectsListPage = lazyRoute(
+  () => import('@/features/projects/pages/ProjectsListPage'),
+  'ProjectsListPage'
+);
+const QuotationDetailPage = lazyRoute(
+  () => import('@/features/sales/pages/QuotationDetailPage'),
+  'QuotationDetailPage'
+);
+const QuotationFormPage = lazyRoute(
+  () => import('@/features/sales/pages/QuotationFormPage'),
+  'QuotationFormPage'
+);
+const QuotationsListPage = lazyRoute(
+  () => import('@/features/sales/pages/QuotationsListPage'),
+  'QuotationsListPage'
+);
+const BillingOverviewPage = lazyRoute(
+  () => import('@/features/billing/pages/BillingOverviewPage'),
+  'BillingOverviewPage'
+);
+const InvoiceDetailPage = lazyRoute(
+  () => import('@/features/billing/pages/InvoiceDetailPage'),
+  'InvoiceDetailPage'
+);
+const FinanceOverviewPage = lazyRoute(
+  () => import('@/features/finance/pages/FinanceOverviewPage'),
+  'FinanceOverviewPage'
+);
+const FinanceIncomePage = lazyRoute(
+  () => import('@/features/finance/pages/FinanceIncomePage'),
+  'FinanceIncomePage'
+);
+const FinanceExpensesPage = lazyRoute(
+  () => import('@/features/finance/pages/FinanceExpensesPage'),
+  'FinanceExpensesPage'
+);
+const FinanceInfrastructurePage = lazyRoute(
+  () => import('@/features/finance/pages/FinanceInfrastructurePage'),
+  'FinanceInfrastructurePage'
+);
+const FinancePayrollPage = lazyRoute(
+  () => import('@/features/finance/pages/FinancePayrollPage'),
+  'FinancePayrollPage'
+);
+const FinanceAccountsPage = lazyRoute(
+  () => import('@/features/finance/pages/FinanceAccountsPage'),
+  'FinanceAccountsPage'
+);
+const FinanceStatementsPage = lazyRoute(
+  () => import('@/features/finance/pages/FinanceStatementsPage'),
+  'FinanceStatementsPage'
+);
+const FinanceBudgetsPage = lazyRoute(
+  () => import('@/features/finance/pages/FinanceBudgetsPage'),
+  'FinanceBudgetsPage'
+);
+const FinanceProjectsPage = lazyRoute(
+  () => import('@/features/finance/pages/FinanceProjectsPage'),
+  'FinanceProjectsPage'
+);
+const FinanceReportsPage = lazyRoute(
+  () => import('@/features/finance/pages/FinanceReportsPage'),
+  'FinanceReportsPage'
+);
+const FinanceAuditLogsPage = lazyRoute(
+  () => import('@/features/finance/pages/FinanceAuditLogsPage'),
+  'FinanceAuditLogsPage'
+);
+const NotificationsCenterPage = lazyRoute(
+  () => import('@/features/notifications/pages/NotificationsCenterPage'),
+  'NotificationsCenterPage'
+);
+const ReportsAnalyticsPage = lazyRoute(
+  () => import('@/features/reports/pages/ReportsAnalyticsPage'),
+  'ReportsAnalyticsPage'
+);
+const SupportTicketDetailPage = lazyRoute(
+  () => import('@/features/support/pages/SupportTicketDetailPage'),
+  'SupportTicketDetailPage'
+);
+const SupportTicketsPage = lazyRoute(
+  () => import('@/features/support/pages/SupportTicketsPage'),
+  'SupportTicketsPage'
+);
+const AdminProfilePage = lazyRoute(
+  () => import('@/features/settings/pages/AdminProfilePage'),
+  'AdminProfilePage'
+);
+const OrganizationSettingsPage = lazyRoute(
+  () => import('@/features/settings/pages/OrganizationSettingsPage'),
+  'OrganizationSettingsPage'
+);
+const UsersRolesPage = lazyRoute(
+  () => import('@/features/settings/pages/UsersRolesPage'),
+  'UsersRolesPage'
+);
+const TaskDetailPage = lazyRoute(
+  () => import('@/features/tasks/pages/TaskDetailPage'),
+  'TaskDetailPage'
+);
+const TasksWorkspacePage = lazyRoute(
+  () => import('@/features/tasks/pages/TasksWorkspacePage'),
+  'TasksWorkspacePage'
+);
+const PMWorklogsPage = lazyRoute(
+  () => import('@/features/pm/pages/PMWorklogsPage'),
+  'PMWorklogsPage'
+);
+const TeamDirectoryPage = lazyRoute(
+  () => import('@/features/team/pages/TeamDirectoryPage'),
+  'TeamDirectoryPage'
+);
+const AdminProjectRequestsPage = lazyRoute(
+  () => import('@/features/company/pages/AdminProjectRequestsPage'),
+  'AdminProjectRequestsPage'
+);
+const CompanyStructurePage = lazyRoute(
+  () => import('@/features/company/pages/CompanyStructurePage'),
+  'CompanyStructurePage'
+);
+
+// Employee portal pages
+const EmployeeDashboardPage = lazyRoute(
+  () => import('@/features/dashboard/pages/EmployeeDashboardPage'),
+  'EmployeeDashboardPage'
+);
+const EmployeeAttendancePage = lazyRoute(
+  () => import('@/features/employee/pages/EmployeeAttendancePage'),
+  'EmployeeAttendancePage'
+);
+const EmployeeDocumentsPage = lazyRoute(
+  () => import('@/features/employee/pages/EmployeeDocumentsPage'),
+  'EmployeeDocumentsPage'
+);
+const EmployeeLeavePage = lazyRoute(
+  () => import('@/features/employee/pages/EmployeeLeavePage'),
+  'EmployeeLeavePage'
+);
+const EmployeeNotificationsPage = lazyRoute(
+  () => import('@/features/employee/pages/EmployeeNotificationsPage'),
+  'EmployeeNotificationsPage'
+);
+const EmployeeProfilePage = lazyRoute(
+  () => import('@/features/employee/pages/EmployeeProfilePage'),
+  'EmployeeProfilePage'
+);
+const EmployeeProjectDetailPage = lazyRoute(
+  () => import('@/features/employee/pages/EmployeeProjectDetailPage'),
+  'EmployeeProjectDetailPage'
+);
+const EmployeeProjectsPage = lazyRoute(
+  () => import('@/features/employee/pages/EmployeeProjectsPage'),
+  'EmployeeProjectsPage'
+);
+const EmployeeTaskDetailPage = lazyRoute(
+  () => import('@/features/employee/pages/EmployeeTaskDetailPage'),
+  'EmployeeTaskDetailPage'
+);
+const EmployeeTasksPage = lazyRoute(
+  () => import('@/features/employee/pages/EmployeeTasksPage'),
+  'EmployeeTasksPage'
+);
+
+// Client portal pages
+const ClientDashboardPage = lazyRoute(
+  () => import('@/features/dashboard/pages/ClientDashboardPage'),
+  'ClientDashboardPage'
+);
+const ClientApprovalsPage = lazyRoute(
+  () => import('@/features/clientPortal/pages/ClientApprovalsPage'),
+  'ClientApprovalsPage'
+);
+const ClientBillingPage = lazyRoute(
+  () => import('@/features/clientPortal/pages/ClientBillingPage'),
+  'ClientBillingPage'
+);
+const ClientDocumentsPage = lazyRoute(
+  () => import('@/features/clientPortal/pages/ClientDocumentsPage'),
+  'ClientDocumentsPage'
+);
+const ClientNotificationsPage = lazyRoute(
+  () => import('@/features/clientPortal/pages/ClientNotificationsPage'),
+  'ClientNotificationsPage'
+);
+const ClientProfilePage = lazyRoute(
+  () => import('@/features/clientPortal/pages/ClientProfilePage'),
+  'ClientProfilePage'
+);
+const ClientProjectDetailPage = lazyRoute(
+  () => import('@/features/clientPortal/pages/ClientProjectDetailPage'),
+  'ClientProjectDetailPage'
+);
+const ClientProjectsPage = lazyRoute(
+  () => import('@/features/clientPortal/pages/ClientProjectsPage'),
+  'ClientProjectsPage'
+);
+const ClientProjectRequestsPage = lazyRoute(
+  () => import('@/features/clientPortal/pages/ClientProjectRequestsPage'),
+  'ClientProjectRequestsPage'
+);
+const ClientSupportDetailPage = lazyRoute(
+  () => import('@/features/clientPortal/pages/ClientSupportDetailPage'),
+  'ClientSupportDetailPage'
+);
+const ClientSupportPage = lazyRoute(
+  () => import('@/features/clientPortal/pages/ClientSupportPage'),
+  'ClientSupportPage'
+);
 
 /**
  * Route definitions shared between browser runtime and MemoryRouter tests.
- * Phase 4 wires the Admin Dashboard and all CRM & Sales Pipeline routes inside /admin.
+ * Uses React.lazy + Suspense on portal, auth, and secondary website pages
+ * while keeping HomePage and PublicLayout eager for fast initial LCP.
  */
 export function createAppRoutes() {
   return [
@@ -292,6 +583,10 @@ export function createAppRoutes() {
           element: <ProjectDetailPage />,
         },
         {
+          path: 'project-requests',
+          element: <AdminProjectRequestsPage />,
+        },
+        {
           path: 'documents',
           element: <DocumentsLibraryPage />,
         },
@@ -304,8 +599,29 @@ export function createAppRoutes() {
           element: <TaskDetailPage />,
         },
         {
+          path: 'pm/worklogs',
+          element: (
+            <RouteGuard
+              allowedRoles={[ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.PROJECT_MANAGER]}
+            >
+              <PMWorklogsPage />
+            </RouteGuard>
+          ),
+        },
+        {
           path: 'team',
-          element: <TeamDirectoryPage portal={PORTALS.ADMIN} />,
+          element: (
+            <RouteGuard
+              allowedRoles={[
+                ROLES.SUPER_ADMIN,
+                ROLES.ADMIN,
+                ROLES.PROJECT_MANAGER,
+                ROLES.DEVELOPER,
+              ]}
+            >
+              <TeamDirectoryPage portal={PORTALS.ADMIN} />
+            </RouteGuard>
+          ),
         },
         {
           path: 'support',
@@ -316,12 +632,24 @@ export function createAppRoutes() {
           element: <SupportTicketDetailPage />,
         },
         {
-          path: 'billing',
-          element: <BillingOverviewPage />,
-        },
-        {
-          path: 'billing/invoices/:id',
-          element: <InvoiceDetailPage />,
+          path: 'finance',
+          element: <RouteGuard allowedRoles={[ROLES.SUPER_ADMIN, ROLES.ADMIN]} />,
+          children: [
+            { index: true, element: <FinanceOverviewPage /> },
+            { path: 'income', element: <FinanceIncomePage /> },
+            { path: 'expenses', element: <FinanceExpensesPage /> },
+            { path: 'infrastructure', element: <FinanceInfrastructurePage /> },
+            { path: 'payroll', element: <FinancePayrollPage /> },
+            { path: 'invoices', element: <BillingOverviewPage /> },
+            { path: 'invoices/:id', element: <InvoiceDetailPage /> },
+            { path: 'accounts', element: <FinanceAccountsPage /> },
+            { path: 'cash-flow', element: <FinanceStatementsPage mode="CASH_FLOW" /> },
+            { path: 'profit-loss', element: <FinanceStatementsPage mode="PROFIT_LOSS" /> },
+            { path: 'budgets', element: <FinanceBudgetsPage /> },
+            { path: 'projects', element: <FinanceProjectsPage /> },
+            { path: 'reports', element: <FinanceReportsPage /> },
+            { path: 'audit-logs', element: <FinanceAuditLogsPage /> },
+          ],
         },
         {
           path: 'reports',
@@ -333,11 +661,43 @@ export function createAppRoutes() {
         },
         {
           path: 'users',
-          element: <UsersRolesPage />,
+          element: (
+            <RouteGuard allowedRoles={[ROLES.SUPER_ADMIN, ROLES.ADMIN]}>
+              <UsersRolesPage />
+            </RouteGuard>
+          ),
+        },
+        {
+          path: 'company',
+          element: (
+            <RouteGuard allowedRoles={[ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.PROJECT_MANAGER]}>
+              <CompanyStructurePage />
+            </RouteGuard>
+          ),
+        },
+        {
+          path: 'attendance',
+          element: (
+            <RouteGuard allowedRoles={[ROLES.SUPER_ADMIN, ROLES.ADMIN]}>
+              <AdminAttendancePage />
+            </RouteGuard>
+          ),
+        },
+        {
+          path: 'blogs',
+          element: (
+            <RouteGuard allowedRoles={[ROLES.SUPER_ADMIN, ROLES.ADMIN]}>
+              <AdminBlogsPage />
+            </RouteGuard>
+          ),
         },
         {
           path: 'settings',
-          element: <OrganizationSettingsPage />,
+          element: (
+            <RouteGuard allowedRoles={[ROLES.SUPER_ADMIN, ROLES.ADMIN]}>
+              <OrganizationSettingsPage />
+            </RouteGuard>
+          ),
         },
         {
           path: 'profile',
@@ -385,6 +745,14 @@ export function createAppRoutes() {
         {
           path: 'tasks/:id',
           element: <EmployeeTaskDetailPage />,
+        },
+        {
+          path: 'pm/worklogs',
+          element: (
+            <RouteGuard allowedRoles={[ROLES.EMPLOYEE]}>
+              <PMWorklogsPage />
+            </RouteGuard>
+          ),
         },
         {
           path: 'team',
@@ -452,6 +820,10 @@ export function createAppRoutes() {
         {
           path: 'projects/:id',
           element: <ClientProjectDetailPage />,
+        },
+        {
+          path: 'requests',
+          element: <ClientProjectRequestsPage />,
         },
         {
           path: 'documents',

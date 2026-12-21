@@ -75,7 +75,7 @@ export function DataTable({
           {data.map((row, index) => {
             const key = typeof rowKey === 'function' ? rowKey(row, index) : (row[rowKey] ?? index);
             return (
-              <tr key={key} className="transition-colors hover:bg-surface-canvas/60">
+              <tr key={key} className="transition-colors duration-150 hover:bg-brand-blue/[0.04]">
                 {columns.map((col) => (
                   <td
                     key={col.key}

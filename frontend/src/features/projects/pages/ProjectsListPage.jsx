@@ -1,7 +1,9 @@
 import * as React from 'react';
 import { Link } from 'react-router-dom';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { useQuery } from '@tanstack/react-query';
 import { Controller, useForm } from 'react-hook-form';
+import { http } from '@/services/api/http';
 import { Eye, FolderKanban, Loader2, Plus, Search } from 'lucide-react';
 import { ErrorState } from '@/components/feedback/ErrorState';
 import { SuperAdminDeleteButton } from '@/components/feedback/SuperAdminDeleteButton';
@@ -32,6 +34,7 @@ import {
 import { Textarea } from '@/components/ui/Textarea';
 import {
   PROJECT_STATUSES,
+  formatProjectCurrency,
   formatProjectDateRange,
   getProjectStatusMeta,
 } from '@/features/projects/constants/projectVocabulary';
@@ -79,6 +82,8 @@ export function ProjectsListPage() {
     register,
     handleSubmit,
     reset,
+    setValue,
+    watch,
     setError,
     formState: { errors },
   } = useForm({
@@ -86,24 +91,78 @@ export function ProjectsListPage() {
     defaultValues: {
       name: '',
       code: '',
+      organizationId: '',
       clientName: '',
       clientId: '',
       status: 'PLANNING',
+      ownerId: '',
       ownerName: '',
       startDate: '',
       targetEndDate: '',
       summary: '',
       internalNotes: '',
       teamMembersText: '',
+      budgetAmount: '',
+      currency: 'INR',
+      requirementsText: '',
     },
   });
 
+  const watchedOrgId = watch('organizationId');
+  const watchedOwnerId = watch('ownerId');
+
+  const clientOrgsQuery = useQuery({
+    queryKey: ['projects', 'dialog-client-orgs'],
+    queryFn: async () => {
+      try {
+        const { data: resData } = await http.get('/clients', { params: { page: 1, pageSize: 100 } });
+        return Array.isArray(resData?.items) ? resData.items : [];
+      } catch {
+        return [];
+      }
+    },
+    enabled: Boolean(createOpen),
+  });
+
+  const staffAssigneesQuery = useQuery({
+    queryKey: ['projects', 'dialog-staff-owners'],
+    queryFn: async () => {
+      try {
+        const { data: resData } = await http.get('/team/assignees');
+        return Array.isArray(resData) ? resData : [];
+      } catch {
+        return [];
+      }
+    },
+    enabled: Boolean(createOpen),
+  });
+
+  const clientOrgOptions = clientOrgsQuery.data || [];
+  const staffOwnerOptions = staffAssigneesQuery.data || [];
+
   const onCreateProject = async (values) => {
     try {
+      const numericBudget =
+        values.budgetAmount !== '' && values.budgetAmount !== null && values.budgetAmount !== undefined
+          ? Number(values.budgetAmount)
+          : null;
       await createMutation.mutateAsync({
         ...values,
-        startDate: values.startDate ? `${values.startDate}T00:00:00Z` : null,
-        targetEndDate: values.targetEndDate ? `${values.targetEndDate}T00:00:00Z` : null,
+        organizationId: values.organizationId ? Number(values.organizationId) : undefined,
+        ownerId: values.ownerId ? Number(values.ownerId) : undefined,
+        budgetAmount: Number.isFinite(numericBudget) ? numericBudget : null,
+        currency: values.currency || 'INR',
+        startDate: values.startDate || null,
+        targetEndDate: values.targetEndDate || null,
+      }).then((result) => {
+        const createdProjectId = result?.item?.id;
+        if (createdProjectId != null) {
+          try {
+            sessionStorage.setItem('lastCreatedProjectId', String(createdProjectId));
+          } catch {
+            // sessionStorage may be unavailable in some environments; ignore gracefully
+          }
+        }
       });
       toast({
         title: 'Project created',
@@ -170,6 +229,39 @@ export function ProjectsListPage() {
       ),
     },
     {
+      key: 'budget',
+      header: 'Budget & Payments',
+      render: (row) => {
+        if (row.budgetAmount == null && row.paidAmount == null) {
+          return <span className="text-xs text-ink-muted">—</span>;
+        }
+        return (
+          <div className="space-y-0.5 text-xs">
+            <p className="font-semibold text-navy-950">
+              Budget:{' '}
+              {row.budgetAmount != null
+                ? formatProjectCurrency(row.budgetAmount, row.currency)
+                : 'Not set'}
+            </p>
+            <p className="text-emerald-700">
+              Paid: {formatProjectCurrency(row.paidAmount ?? 0, row.currency)}
+            </p>
+            {row.remainingAmount != null ? (
+              <p
+                className={
+                  Number(row.remainingAmount) > 0
+                    ? 'font-medium text-amber-700'
+                    : 'text-ink-muted'
+                }
+              >
+                Due: {formatProjectCurrency(row.remainingAmount, row.currency)}
+              </p>
+            ) : null}
+          </div>
+        );
+      },
+    },
+    {
       key: 'progressPercent',
       header: 'Progress',
       render: (row) => {
@@ -231,7 +323,7 @@ export function ProjectsListPage() {
               <span>New Project</span>
             </Button>
           </DialogTrigger>
-          <DialogContent className="max-w-xl">
+          <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto">
             <DialogHeader>
               <DialogTitle>Create Delivery Project</DialogTitle>
               <DialogDescription>
@@ -253,25 +345,86 @@ export function ProjectsListPage() {
                 <FormField id="project-code" label="Project Code" error={errors.code?.message}>
                   <Input placeholder="PRJ-SF-03" {...register('code')} />
                 </FormField>
-                <FormField
-                  id="project-client"
-                  label="Client Name"
-                  required
-                  error={errors.clientName?.message}
-                >
-                  <Input
-                    placeholder="Sahyadri FinTech Solutions Pvt. Ltd."
-                    {...register('clientName')}
-                  />
-                </FormField>
-                <FormField
-                  id="project-owner"
-                  label="Project Owner"
-                  required
-                  error={errors.ownerName?.message}
-                >
-                  <Input placeholder="Vikram Kulkarni" {...register('ownerName')} />
-                </FormField>
+                <div className="space-y-2">
+                  {clientOrgOptions.length > 0 ? (
+                    <div>
+                      <label htmlFor="project-client-select" className="mb-1 block text-xs font-medium text-ink-muted">
+                        Select client organization
+                      </label>
+                      <select
+                        id="project-client-select"
+                        aria-label="Select client organization"
+                        className="flex h-10 w-full rounded-md border border-surface-border bg-surface-white px-3 py-2 text-sm text-ink-primary"
+                        value={watchedOrgId || ''}
+                        onChange={(e) => {
+                          const pickedId = e.target.value;
+                          setValue('organizationId', pickedId);
+                          const org = clientOrgOptions.find((o) => String(o.id) === pickedId);
+                          if (org) {
+                            setValue('clientName', org.name || '');
+                            setValue('clientId', String(org.id));
+                          }
+                        }}
+                      >
+                        <option value="">Choose client organization...</option>
+                        {clientOrgOptions.map((o) => (
+                          <option key={o.id} value={String(o.id)}>
+                            {o.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : null}
+                  <FormField
+                    id="project-client"
+                    label="Client Name"
+                    required
+                    error={errors.clientName?.message}
+                  >
+                    <Input
+                      placeholder="Sahyadri FinTech Solutions Pvt. Ltd."
+                      {...register('clientName')}
+                    />
+                  </FormField>
+                </div>
+                <div className="space-y-2">
+                  {staffOwnerOptions.length > 0 ? (
+                    <div>
+                      <label htmlFor="project-owner-select" className="mb-1 block text-xs font-medium text-ink-muted">
+                        Select project manager
+                      </label>
+                      <select
+                        id="project-owner-select"
+                        aria-label="Select project manager"
+                        className="flex h-10 w-full rounded-md border border-surface-border bg-surface-white px-3 py-2 text-sm text-ink-primary"
+                        value={watchedOwnerId || ''}
+                        onChange={(e) => {
+                          const pickedId = e.target.value;
+                          setValue('ownerId', pickedId);
+                          const member = staffOwnerOptions.find((u) => String(u.id) === pickedId);
+                          if (member) {
+                            setValue('ownerName', member.name || member.fullName || '');
+                          }
+                        }}
+                      >
+                        <option value="">Choose project owner...</option>
+                        {staffOwnerOptions.map((u) => (
+                          <option key={u.id} value={String(u.id)}>
+                            {u.name || u.fullName} ({u.role})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : null}
+                  <FormField
+                    id="project-owner"
+                    label="Project Owner"
+                    required
+                    error={errors.ownerName?.message}
+                  >
+                    <Input placeholder="Vikram Kulkarni" {...register('ownerName')} />
+                  </FormField>
+                </div>
                 <FormField id="project-status" label="Status" error={errors.status?.message}>
                   <Controller
                     control={control}
@@ -316,7 +469,39 @@ export function ProjectsListPage() {
                 >
                   <Input type="date" {...register('targetEndDate')} />
                 </FormField>
+                <FormField
+                  id="project-budget"
+                  label="Project Budget"
+                  error={errors.budgetAmount?.message}
+                >
+                  <Input
+                    type="number"
+                    min="0"
+                    step="1"
+                    placeholder="100000"
+                    {...register('budgetAmount')}
+                  />
+                </FormField>
+                <FormField
+                  id="project-currency"
+                  label="Currency"
+                  error={errors.currency?.message}
+                >
+                  <Input placeholder="INR" {...register('currency')} />
+                </FormField>
               </div>
+
+              <FormField
+                id="project-requirements"
+                label="Functional Requirements"
+                error={errors.requirementsText?.message}
+              >
+                <Textarea
+                  rows={2}
+                  placeholder="Key modules and functional acceptance requirements..."
+                  {...register('requirementsText')}
+                />
+              </FormField>
 
               <FormField
                 id="project-summary"

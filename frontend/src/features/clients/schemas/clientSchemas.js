@@ -37,6 +37,7 @@ export const PAYMENT_STATUS_LABELS = Object.freeze({
   PAID: 'Paid',
   CURRENT: 'Current',
   PARTIALLY_PAID: 'Partially Paid',
+  UNPAID: 'Unpaid',
   OVERDUE: 'Overdue',
   PENDING: 'Pending',
   NO_BALANCE: 'No Balance',
@@ -46,6 +47,7 @@ export const PAYMENT_STATUS_VARIANTS = Object.freeze({
   PAID: 'success',
   CURRENT: 'success',
   PARTIALLY_PAID: 'info',
+  UNPAID: 'warning',
   OVERDUE: 'danger',
   PENDING: 'warning',
   NO_BALANCE: 'neutral',
@@ -102,6 +104,7 @@ export const clientContactSchema = z.object({
   phone: optionalTrimmedString('Phone number', 30),
   jobTitle: optionalTrimmedString('Role / Job title', 120),
   department: optionalTrimmedString('Department', 100),
+  userId: z.string().trim().optional().or(z.literal('')),
   isPrimary: z.boolean().default(false),
   notes: optionalTrimmedString('Notes', 1000),
 });

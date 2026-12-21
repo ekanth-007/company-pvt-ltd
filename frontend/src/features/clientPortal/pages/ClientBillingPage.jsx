@@ -7,6 +7,7 @@ import {
   Eye,
   FileCheck2,
   FileSignature,
+  Loader2,
   Printer,
   Receipt,
   Search,
@@ -15,6 +16,7 @@ import {
 import { Alert } from '@/components/feedback/Alert';
 import { ErrorState } from '@/components/feedback/ErrorState';
 import { useToast } from '@/components/feedback/ToastProvider';
+import { FormField } from '@/components/forms/FormField';
 import { DataTable } from '@/components/tables/DataTable';
 import { Pagination } from '@/components/tables/Pagination';
 import { Badge } from '@/components/ui/Badge';
@@ -31,18 +33,26 @@ import {
 import { Input } from '@/components/ui/Input';
 import { Label } from '@/components/ui/Label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
+import { openAuthenticatedDownload } from '@/services/api/download';
+import { Textarea } from '@/components/ui/Textarea';
 import {
   useClientContracts,
   useClientInvoices,
   useClientQuotations,
+  useSubmitClientInvoicePaymentMutation,
 } from '@/features/clientPortal/hooks/useClientCommercialQueries';
 import { PaymentButton } from '@/features/payments/components/PaymentButton';
 import { PaymentStatus } from '@/features/payments/components/PaymentStatus';
-import { fetchPaymentStatus } from '@/features/payments/services/paymentGatewayService';
 import {
+  cancelPendingPayment,
+  fetchPaymentStatus,
+} from '@/features/payments/services/paymentGatewayService';
+import {
+  clientPaymentSubmissionSchema,
   getClientContractStatusMeta,
   getClientPaymentStatusMeta,
   getClientQuotationStatusMeta,
+  PAYMENT_METHOD_OPTIONS,
 } from '@/features/clientPortal/schemas/clientCommercialSchemas';
 import {
   API_CONTRACT_PENDING_CODE,
@@ -51,6 +61,7 @@ import {
 } from '@/features/clientPortal/services/clientCommercialService';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatCurrencyDisplay, formatDate } from '@/lib/utils/formatters';
+import { http } from '@/services/api/http';
 
 const selectClassName =
   'flex h-10 w-full rounded-md border border-surface-border bg-surface-white px-3 py-2 text-sm text-ink-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue focus-visible:ring-offset-2 sm:w-48';
@@ -89,6 +100,11 @@ function ClientPaymentRecordRow({ pay }) {
             {pay.receiptNumber} · {pay.methodLabel}
           </p>
           <PaymentStatus status={pay.status} />
+          {pay.projectName ? (
+            <Badge variant="info">{pay.projectName}</Badge>
+          ) : pay.invoiceNumber ? (
+            <Badge variant="neutral">{pay.invoiceNumber}</Badge>
+          ) : null}
         </div>
         <p className="text-xs text-ink-muted">
           {pay.stripePaymentIntentId
@@ -126,36 +142,60 @@ export function ClientBillingPage() {
   const { toast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
 
+  const requestedProjectId = searchParams.get('projectId') || '';
   const initialTab = ['quotations', 'contracts', 'invoices'].includes(searchParams.get('tab'))
     ? searchParams.get('tab')
-    : 'quotations';
+    : requestedProjectId
+      ? 'invoices'
+      : 'quotations';
   const [activeTab, setActiveTab] = React.useState(initialTab);
   const [stripeReturnState, setStripeReturnState] = React.useState(null);
   const [checkingStripeStatus, setCheckingStripeStatus] = React.useState(false);
+
+  const mountedRef = React.useRef(true);
+  React.useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const checkReturnedStripePayment = React.useCallback(
     async (paymentId, redirectOutcome) => {
       setCheckingStripeStatus(true);
       try {
-        const statusData = await fetchPaymentStatus(paymentId);
-        const upper = String(statusData?.status || 'PENDING').toUpperCase();
-        setStripeReturnState({
-          paymentId,
-          redirectOutcome,
-          status: upper,
-          receiptNumber: statusData?.receiptNumber || '',
-          failureReason: statusData?.failureReason || '',
-          error: '',
-        });
-        if (upper === 'SETTLED' || upper === 'RECONCILED') {
-          await queryClient.invalidateQueries({ queryKey: ['client-invoices'] });
-          toast({
-            title: 'Payment confirmed',
-            description: `Receipt ${statusData.receiptNumber || paymentId} verified by server.`,
-            variant: 'success',
+        if (redirectOutcome === 'cancelled') {
+          await cancelPendingPayment(paymentId).catch(() => {});
+        }
+        const maxAttempts = redirectOutcome === 'success' ? 5 : 1;
+        for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+          if (!mountedRef.current) return;
+          const statusData = await fetchPaymentStatus(paymentId);
+          const upper = String(statusData?.status || 'PENDING').toUpperCase();
+          setStripeReturnState({
+            paymentId,
+            redirectOutcome,
+            status: upper,
+            receiptNumber: statusData?.receiptNumber || '',
+            failureReason: statusData?.failureReason || '',
+            error: '',
           });
+          if (upper === 'SETTLED' || upper === 'RECONCILED') {
+            await queryClient.invalidateQueries({ queryKey: ['client-invoices'] });
+            toast({
+              title: 'Payment confirmed',
+              description: `Receipt ${statusData.receiptNumber || paymentId} verified by server.`,
+              variant: 'success',
+            });
+            break;
+          }
+          if (upper !== 'PENDING' || attempt === maxAttempts - 1) {
+            break;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 1200));
         }
       } catch (err) {
+        if (!mountedRef.current) return;
         setStripeReturnState({
           paymentId,
           redirectOutcome,
@@ -165,7 +205,9 @@ export function ClientBillingPage() {
           error: err?.message || 'Unable to verify payment status with backend.',
         });
       } finally {
-        setCheckingStripeStatus(false);
+        if (mountedRef.current) {
+          setCheckingStripeStatus(false);
+        }
       }
     },
     [queryClient, toast]
@@ -211,7 +253,36 @@ export function ClientBillingPage() {
   const [selectedRecord, setSelectedRecord] = React.useState(null);
   const [payingInvoice, setPayingInvoice] = React.useState(null);
   const [payModalOpen, setPayModalOpen] = React.useState(false);
+  const [proofModalOpen, setProofModalOpen] = React.useState(false);
+  const [proofInvoice, setProofInvoice] = React.useState(null);
+  const [proofProjectId, setProofProjectId] = React.useState('');
+  const [proofAmount, setProofAmount] = React.useState('');
+  const [proofMethod, setProofMethod] = React.useState(PAYMENT_METHOD_OPTIONS[0]);
+  const [proofReference, setProofReference] = React.useState('');
+  const [proofNotes, setProofNotes] = React.useState('');
+  const [proofError, setProofError] = React.useState('');
   const [actionBusyId, setActionBusyId] = React.useState('');
+
+  const submitPaymentMutation = useSubmitClientInvoicePaymentMutation({
+    onSuccess: (result) => {
+      toast({
+        title: 'Payment proof submitted',
+        description: result.message || 'Payment reference submitted for finance verification.',
+        variant: 'success',
+      });
+      setProofModalOpen(false);
+      setProofInvoice(null);
+      setProofProjectId('');
+      setProofReference('');
+      setProofNotes('');
+      setProofError('');
+      setSelectedRecord(null);
+      queryClient.invalidateQueries({ queryKey: ['client-projects'] });
+    },
+    onError: (err) => {
+      setProofError(err?.message || 'Unable to submit payment reference.');
+    },
+  });
 
   const quotationsQuery = useClientQuotations({
     search: qtSearch,
@@ -238,8 +309,8 @@ export function ClientBillingPage() {
     setActionBusyId(`${record.id}-${actionType}`);
     try {
       const result = await requestCommercialDocumentAction({ entityType, record, actionType });
-      if (result.url && typeof window !== 'undefined') {
-        window.open(result.url, '_blank', 'noopener,noreferrer');
+      if (result.url) {
+        await openAuthenticatedDownload(result.url, result.fileName);
       }
       if (
         actionType === 'print' &&
@@ -258,6 +329,27 @@ export function ClientBillingPage() {
       toast({
         title: 'Action unavailable',
         description: err?.message || 'Unable to process commercial document action.',
+        variant: 'error',
+      });
+    } finally {
+      setActionBusyId('');
+    }
+  };
+
+  const handleQuotationDecision = async (row, decision) => {
+    setActionBusyId(`${row.id}-${decision}`);
+    try {
+      await http.post(`/client/quotations/${row.id}/decision`, { decision });
+      await queryClient.invalidateQueries({ queryKey: ['client-quotations'] });
+      toast({
+        title: decision === 'ACCEPTED' ? 'Quotation accepted' : 'Quotation declined',
+        description: `Quotation ${row.quotationNumber} updated.`,
+        variant: decision === 'ACCEPTED' ? 'success' : 'info',
+      });
+    } catch (err) {
+      toast({
+        title: 'Action failed',
+        description: err?.message || 'Unable to update quotation status.',
         variant: 'error',
       });
     } finally {
@@ -342,6 +434,27 @@ export function ClientBillingPage() {
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Download</span>
           </Button>
+          {String(row.status || '').toUpperCase() === 'SENT' && (
+            <>
+              <Button
+                type="button"
+                size="sm"
+                disabled={actionBusyId === `${row.id}-ACCEPTED`}
+                onClick={() => handleQuotationDecision(row, 'ACCEPTED')}
+              >
+                Accept
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={actionBusyId === `${row.id}-REJECTED`}
+                onClick={() => handleQuotationDecision(row, 'REJECTED')}
+              >
+                Reject
+              </Button>
+            </>
+          )}
         </div>
       ),
     },
@@ -481,19 +594,31 @@ export function ClientBillingPage() {
             <span>Details</span>
           </Button>
           {row.capabilities?.canSubmitPayment ? (
-            <Button
-              type="button"
-              variant="primary"
-              size="sm"
-              onClick={() => {
-                setPayingInvoice(row);
-                setPayModalOpen(true);
-              }}
-              aria-label={`Pay invoice ${row.invoiceNumber}`}
-            >
-              <Banknote className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Pay Now</span>
-            </Button>
+            <>
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  setPayingInvoice(row);
+                  setPayModalOpen(true);
+                }}
+                aria-label={`Pay invoice ${row.invoiceNumber}`}
+              >
+                <Banknote className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Pay Now</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => openProofDialog(row)}
+                aria-label={`Submit payment proof for ${row.invoiceNumber}`}
+              >
+                <FileCheck2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Submit Proof</span>
+              </Button>
+            </>
           ) : null}
           <Button
             type="button"
@@ -523,10 +648,76 @@ export function ClientBillingPage() {
   ];
 
   const invoiceSummary = invoicesQuery.data?.summary || null;
+  const projectBalances = invoicesQuery.data?.projectBalances || [];
   const openPayableInvoices = React.useMemo(
     () => (invoicesQuery.data?.items || []).filter((inv) => inv.capabilities?.canSubmitPayment),
     [invoicesQuery.data?.items]
   );
+
+  const openProofDialog = (invoice = null, targetProject = null) => {
+    const matchedProject =
+      targetProject ||
+      (requestedProjectId
+        ? projectBalances.find((p) => String(p.projectId) === String(requestedProjectId))
+        : null) ||
+      null;
+    const target = invoice || (targetProject ? null : openPayableInvoices[0] || null);
+    setActiveTab('invoices');
+    setProofInvoice(target);
+    const nextProjectId = target ? '' : matchedProject ? String(matchedProject.projectId) : '';
+    setProofProjectId(nextProjectId);
+    if (target && target.balanceDue !== null && target.balanceDue !== undefined) {
+      setProofAmount(String(target.balanceDue));
+    } else if (
+      matchedProject &&
+      matchedProject.remainingAmount !== null &&
+      matchedProject.remainingAmount !== undefined &&
+      Number(matchedProject.remainingAmount) > 0
+    ) {
+      setProofAmount(String(matchedProject.remainingAmount));
+    } else {
+      setProofAmount('');
+    }
+    setProofMethod(PAYMENT_METHOD_OPTIONS[0]);
+    setProofReference('');
+    setProofNotes('');
+    setProofError('');
+    setProofModalOpen(true);
+  };
+
+  const handleSubmitProof = async (e) => {
+    e.preventDefault();
+    setProofError('');
+    const parsed = clientPaymentSubmissionSchema.safeParse({
+      projectId: !proofInvoice && proofProjectId ? proofProjectId : undefined,
+      amount: proofAmount,
+      paymentMethodLabel: proofMethod,
+      referenceNumber: proofReference,
+      notes: proofNotes,
+    });
+    if (!parsed.success) {
+      setProofError(parsed.error.issues[0]?.message || 'Check the payment proof fields.');
+      return;
+    }
+    if (
+      proofInvoice &&
+      proofInvoice.balanceDue !== null &&
+      proofInvoice.balanceDue !== undefined &&
+      parsed.data.amount > Number(proofInvoice.balanceDue)
+    ) {
+      setProofError(
+        `Amount cannot exceed remaining balance due (${formatCurrencyDisplay(
+          proofInvoice.balanceDue,
+          proofInvoice.currency
+        )}).`
+      );
+      return;
+    }
+    await submitPaymentMutation.mutateAsync({
+      invoiceId: proofInvoice?.id || null,
+      payload: parsed.data,
+    });
+  };
 
   const handleHeaderAddPayment = () => {
     setActiveTab('invoices');
@@ -555,16 +746,26 @@ export function ClientBillingPage() {
               payment statuses.
             </p>
           </div>
-          <Button
-            type="button"
-            variant="primary"
-            onClick={handleHeaderAddPayment}
-            disabled={invoicesQuery.isLoading}
-            className="shrink-0"
-          >
-            <Banknote className="h-4 w-4" aria-hidden="true" />
-            <span>Pay Now</span>
-          </Button>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => openProofDialog(null)}
+              disabled={invoicesQuery.isLoading}
+            >
+              <FileCheck2 className="h-4 w-4" aria-hidden="true" />
+              <span>Submit Proof</span>
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              onClick={handleHeaderAddPayment}
+              disabled={invoicesQuery.isLoading}
+            >
+              <Banknote className="h-4 w-4" aria-hidden="true" />
+              <span>Pay Now</span>
+            </Button>
+          </div>
         </div>
         <Alert variant="info" title="Financial & Privacy Boundary">
           All subtotals, discounts, taxes, totals, balances, and payment statuses are calculated and
@@ -877,6 +1078,110 @@ export function ClientBillingPage() {
                 </CardHeader>
               </Card>
             </section>
+          ) : null}
+
+          {projectBalances.length > 0 ? (
+            <Card className="border-amber-500/30 bg-surface-white">
+              <CardHeader>
+                <CardTitle className="text-base">
+                  Project Advance Paid &amp; Remaining Payments Due
+                </CardTitle>
+                <CardDescription>
+                  Review your approved project budgets, advance payments recorded, and pay any
+                  remaining project balance due.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {projectBalances.map((proj) => {
+                  const hasRemaining = Number(proj.remainingAmount) > 0;
+                  const isHighlighted =
+                    requestedProjectId && String(proj.projectId) === String(requestedProjectId);
+                  return (
+                    <div
+                      key={proj.projectId}
+                      className={`flex flex-col justify-between gap-4 rounded-none border p-4 lg:flex-row lg:items-center ${
+                        isHighlighted
+                          ? 'border-brand-blue bg-brand-blue/5'
+                          : 'border-surface-border bg-surface-canvas/40'
+                      }`}
+                    >
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="font-semibold text-navy-950">{proj.projectName}</p>
+                          {proj.projectCode ? (
+                            <Badge variant="neutral">{proj.projectCode}</Badge>
+                          ) : null}
+                          <Badge variant={hasRemaining ? 'warning' : 'success'}>
+                            {hasRemaining ? 'Remaining Balance Due' : 'Paid in Full'}
+                          </Badge>
+                          {Number(proj.pendingVerificationAmount) > 0 ? (
+                            <Badge variant="info">
+                              Pending Verification:{' '}
+                              {formatCurrencyDisplay(
+                                proj.pendingVerificationAmount,
+                                proj.currency
+                              )}
+                            </Badge>
+                          ) : null}
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
+                          <div>
+                            <p className="text-ink-muted">Total Budget</p>
+                            <p className="font-semibold text-navy-950">
+                              {proj.budgetAmount != null
+                                ? formatCurrencyDisplay(proj.budgetAmount, proj.currency)
+                                : '—'}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-ink-muted">Advance Paid</p>
+                            <p className="font-semibold text-emerald-700">
+                              {formatCurrencyDisplay(proj.advancePaidAmount ?? 0, proj.currency)}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-ink-muted">Total Paid</p>
+                            <p className="font-semibold text-emerald-700">
+                              {formatCurrencyDisplay(proj.paidAmount ?? 0, proj.currency)}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-ink-muted">Remaining Payment Due</p>
+                            <p
+                              className={`font-bold ${
+                                hasRemaining ? 'text-amber-700' : 'text-navy-950'
+                              }`}
+                            >
+                              {proj.remainingAmount != null
+                                ? formatCurrencyDisplay(proj.remainingAmount, proj.currency)
+                                : '—'}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+
+                      {hasRemaining ? (
+                        <div className="flex shrink-0 flex-wrap items-center gap-2">
+                          <Button
+                            type="button"
+                            variant="primary"
+                            size="sm"
+                            onClick={() => openProofDialog(null, proj)}
+                          >
+                            <Banknote className="h-4 w-4" aria-hidden="true" />
+                            <span>
+                              Pay Remaining (
+                              {formatCurrencyDisplay(proj.remainingAmount, proj.currency)})
+                            </span>
+                          </Button>
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </CardContent>
+            </Card>
           ) : null}
 
           {invoicesQuery.data?.paymentDetails &&
@@ -1229,17 +1534,27 @@ export function ClientBillingPage() {
               <DialogFooter>
                 {selectedRecord.entityType === 'invoice' &&
                 selectedRecord.record.capabilities?.canSubmitPayment ? (
-                  <Button
-                    type="button"
-                    variant="primary"
-                    onClick={() => {
-                      setPayingInvoice(selectedRecord.record);
-                      setPayModalOpen(true);
-                    }}
-                  >
-                    <Banknote className="h-4 w-4" aria-hidden="true" />
-                    <span>Pay Now</span>
-                  </Button>
+                  <>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => openProofDialog(selectedRecord.record)}
+                    >
+                      <FileCheck2 className="h-4 w-4" aria-hidden="true" />
+                      <span>Submit Proof</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      onClick={() => {
+                        setPayingInvoice(selectedRecord.record);
+                        setPayModalOpen(true);
+                      }}
+                    >
+                      <Banknote className="h-4 w-4" aria-hidden="true" />
+                      <span>Pay Now</span>
+                    </Button>
+                  </>
                 ) : null}
                 <Button
                   type="button"
@@ -1284,6 +1599,171 @@ export function ClientBillingPage() {
         }}
         onPaymentConfirmed={() => setSelectedRecord(null)}
       />
+
+      <Dialog
+        open={proofModalOpen}
+        onOpenChange={(open) => {
+          if (!submitPaymentMutation.isPending) {
+            setProofModalOpen(open);
+            if (!open) {
+              setProofInvoice(null);
+              setProofError('');
+            }
+          }
+        }}
+      >
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <FileCheck2 className="h-4 w-4 text-brand-blue" aria-hidden="true" />
+              <span>
+                {proofInvoice
+                  ? `Submit Payment Proof — ${proofInvoice.invoiceNumber}`
+                  : 'Submit Bank / UPI Payment Reference'}
+              </span>
+            </DialogTitle>
+            <DialogDescription>
+              Record your UTR, IMPS/NEFT, or UPI transaction reference for Admin finance verification.
+              Balances update once verified by the Admin team.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleSubmitProof} className="space-y-4" noValidate>
+            {proofError ? (
+              <Alert variant="error" title="Unable to submit payment proof">
+                {proofError}
+              </Alert>
+            ) : null}
+
+            <FormField id="proof-invoice-select" label="Target Invoice">
+              <select
+                id="proof-invoice-select"
+                value={proofInvoice?.id || ''}
+                onChange={(e) => {
+                  const found = openPayableInvoices.find((inv) => inv.id === e.target.value) || null;
+                  setProofInvoice(found);
+                  if (found && found.balanceDue !== null && found.balanceDue !== undefined) {
+                    setProofProjectId('');
+                    setProofAmount(String(found.balanceDue));
+                  }
+                }}
+                disabled={submitPaymentMutation.isPending}
+                className="flex h-10 w-full rounded-md border border-surface-border bg-surface-white px-3 py-2 text-sm text-ink-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <option value="">Direct / Advance / Project Payment (No specific invoice)</option>
+                {openPayableInvoices.map((inv) => (
+                  <option key={inv.id} value={inv.id}>
+                    {inv.invoiceNumber} — Balance{' '}
+                    {formatCurrencyDisplay(inv.balanceDue, inv.currency)}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+
+            {!proofInvoice && projectBalances.length > 0 ? (
+              <FormField id="proof-project-select" label="Project (Advance / Remaining Payment)">
+                <select
+                  id="proof-project-select"
+                  value={proofProjectId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setProofProjectId(nextId);
+                    const matched = projectBalances.find(
+                      (p) => String(p.projectId) === String(nextId)
+                    );
+                    if (matched && Number(matched.remainingAmount) > 0) {
+                      setProofAmount(String(matched.remainingAmount));
+                    }
+                  }}
+                  disabled={submitPaymentMutation.isPending}
+                  className="flex h-10 w-full rounded-md border border-surface-border bg-surface-white px-3 py-2 text-sm text-ink-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <option value="">General Organization Advance (Not linked to project)</option>
+                  {projectBalances.map((proj) => (
+                    <option key={proj.projectId} value={proj.projectId}>
+                      {proj.projectName}
+                      {proj.remainingAmount != null && Number(proj.remainingAmount) > 0
+                        ? ` — Remaining ${formatCurrencyDisplay(proj.remainingAmount, proj.currency)}`
+                        : ' (Paid in Full)'}
+                    </option>
+                  ))}
+                </select>
+              </FormField>
+            ) : null}
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <FormField id="proof-amount" label="Paid Amount" required>
+                <Input
+                  id="proof-amount"
+                  type="number"
+                  min="1"
+                  step="0.01"
+                  value={proofAmount}
+                  onChange={(e) => setProofAmount(e.target.value)}
+                  disabled={submitPaymentMutation.isPending}
+                  placeholder="e.g. 5000"
+                />
+              </FormField>
+
+              <FormField id="proof-method" label="Payment Method" required>
+                <select
+                  id="proof-method"
+                  value={proofMethod}
+                  onChange={(e) => setProofMethod(e.target.value)}
+                  disabled={submitPaymentMutation.isPending}
+                  className="flex h-10 w-full rounded-md border border-surface-border bg-surface-white px-3 py-2 text-sm text-ink-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {PAYMENT_METHOD_OPTIONS.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              </FormField>
+            </div>
+
+            <FormField id="proof-reference" label="Transaction Reference / UTR" required>
+              <Input
+                id="proof-reference"
+                value={proofReference}
+                onChange={(e) => setProofReference(e.target.value)}
+                disabled={submitPaymentMutation.isPending}
+                placeholder="e.g. UTR-412988001122"
+              />
+            </FormField>
+
+            <FormField id="proof-notes" label="Notes (Optional)">
+              <Textarea
+                id="proof-notes"
+                rows={2}
+                value={proofNotes}
+                onChange={(e) => setProofNotes(e.target.value)}
+                disabled={submitPaymentMutation.isPending}
+                placeholder="Optional bank/remitter note"
+              />
+            </FormField>
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setProofModalOpen(false)}
+                disabled={submitPaymentMutation.isPending}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary" disabled={submitPaymentMutation.isPending}>
+                {submitPaymentMutation.isPending ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <FileCheck2 className="h-4 w-4" aria-hidden="true" />
+                )}
+                <span>Submit for Verification</span>
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

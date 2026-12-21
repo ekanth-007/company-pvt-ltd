@@ -12,7 +12,7 @@ const DialogOverlay = React.forwardRef(({ className, ...props }, ref) => (
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      'fixed inset-0 z-50 bg-navy-950/60 backdrop-blur-[1px] transition-opacity',
+      'bp-anim-fade fixed inset-0 z-50 bg-navy-950/60 backdrop-blur-[1px]',
       className
     )}
     {...props}
@@ -27,7 +27,7 @@ const DialogContent = React.forwardRef(
       <DialogPrimitive.Content
         ref={ref}
         className={cn(
-          'fixed left-1/2 top-1/2 z-50 grid w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 rounded-none border-2 border-navy-950/25 bg-surface-white p-6 shadow-elevated focus:outline-none',
+          'bp-anim-dialog fixed left-1/2 top-1/2 z-50 grid w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 rounded-2xl border border-surface-border bg-surface-white p-6 shadow-elevated focus:outline-none',
           className
         )}
         {...props}
@@ -35,7 +35,7 @@ const DialogContent = React.forwardRef(
         {children}
         <DialogPrimitive.Close
           aria-label={closeLabel}
-          className="absolute right-4 top-4 rounded-none p-1.5 text-ink-muted transition-colors hover:bg-surface-canvas hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue focus-visible:ring-offset-2"
+          className="absolute right-3 top-3 inline-flex h-10 w-10 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-surface-canvas hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue focus-visible:ring-offset-2"
         >
           <X className="h-4 w-4" aria-hidden="true" />
         </DialogPrimitive.Close>

@@ -44,7 +44,7 @@ public class DocumentController {
     private final ProjectDeliveryService projectService;
 
     @GetMapping
-    @PreAuthorize("hasAnyAuthority('*', 'documents:read')")
+    @PreAuthorize("hasAnyAuthority('*', 'admin:access') and hasAnyAuthority('*', 'documents:read')")
     @Operation(summary = "List documents with optional project, category, visibility, and search filters")
     public ResponseEntity<VisibilityPartitionedResponse<DocumentDto>> listDocuments(
             @RequestParam(required = false) Long projectId,

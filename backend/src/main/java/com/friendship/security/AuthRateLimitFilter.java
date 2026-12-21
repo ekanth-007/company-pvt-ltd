@@ -80,6 +80,15 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         if ("/api/public/enquiries".equals(path)) {
             return appProperties.getRateLimit().getPublicEnquiryPerMinute();
         }
+        if ("/api/v1/payments/create-order".equals(path)
+                || "/api/v1/payments/create-checkout-session".equals(path)
+                || "/api/v1/payments/verify".equals(path)
+                || "/api/client/payments".equals(path)
+                || "/api/billing/payments".equals(path)
+                || (path.startsWith("/api/client/invoices/") && path.endsWith("/payments"))
+                || (path.startsWith("/api/billing/invoices/") && path.endsWith("/payments"))) {
+            return appProperties.getRateLimit().getPaymentRequestsPerMinute();
+        }
         return -1;
     }
 

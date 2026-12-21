@@ -31,6 +31,10 @@ public interface PaymentService {
 
     PaymentStatusResponse refundPayment(Long paymentId, RefundPaymentRequest request, String ipAddress);
 
+    PaymentStatusResponse cancelPendingPayment(Long paymentId, String ipAddress);
+
+    void reconcileStalePendingPayments();
+
     AdminPaymentsSummaryDto getAdminPaymentsSummary();
 
     PaymentListResponse listAdminTransactions(

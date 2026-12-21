@@ -17,6 +17,7 @@ import { Input } from '@/components/ui/Input';
 import { Label } from '@/components/ui/Label';
 import { Textarea } from '@/components/ui/Textarea';
 import {
+  cancelPendingPayment,
   createRazorpayOrder,
   createStripeCheckoutSession,
   fetchPaymentStatus,
@@ -95,6 +96,7 @@ export function PaymentButton({
       queryClient.invalidateQueries({ queryKey: ['admin-billing-invoices'] }),
       queryClient.invalidateQueries({ queryKey: ['admin-billing-payments'] }),
       queryClient.invalidateQueries({ queryKey: ['admin-payments-summary'] }),
+      queryClient.invalidateQueries({ queryKey: ['admin-finance'] }),
     ]);
   }
 
@@ -122,6 +124,7 @@ export function PaymentButton({
     busyLockRef.current = true;
     setFeedbackError('');
     setStatusMessage('');
+    let createdPaymentId = null;
 
     try {
       setPhase('creating');
@@ -133,6 +136,7 @@ export function PaymentButton({
           currency: invoice?.currency || undefined,
           notes: notesInput,
         });
+        createdPaymentId = sessionData?.paymentId || null;
         if (!sessionData?.checkoutUrl) {
           throw new Error('Stripe Checkout URL was not returned by the server.');
         }
@@ -147,6 +151,7 @@ export function PaymentButton({
         currency: invoice?.currency || undefined,
         notes: notesInput,
       });
+      createdPaymentId = orderData?.paymentId || null;
 
       setPhase('checkout');
       const checkoutResult = await openRazorpayCheckout(orderData);
@@ -174,6 +179,9 @@ export function PaymentButton({
       setDialogOpen(false);
     } catch (err) {
       if (err?.code === 'CHECKOUT_CANCELLED') {
+        if (createdPaymentId) {
+          await cancelPendingPayment(createdPaymentId).catch(() => {});
+        }
         setPhase('cancelled');
         setFeedbackError('Payment checkout was cancelled. No amount was captured.');
       } else {

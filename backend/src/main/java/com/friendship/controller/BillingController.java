@@ -1,16 +1,26 @@
 package com.friendship.controller;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.friendship.dto.MessageResponse;
+import com.friendship.dto.PagedResponse;
 import com.friendship.dto.request.BillingRequests.InvoiceCreateRequest;
 import com.friendship.dto.request.BillingRequests.InvoiceStatusPatchRequest;
 import com.friendship.dto.request.BillingRequests.PaymentRecordRequest;
 import com.friendship.dto.request.BillingRequests.PaymentVerificationRequest;
+import com.friendship.dto.request.CompanyWorkflowRequests.ExpenseStatusPatchRequest;
+import com.friendship.dto.request.CompanyWorkflowRequests.ExpenseUpsertRequest;
 import com.friendship.dto.response.BillingResponses.InvoiceDto;
 import com.friendship.dto.response.BillingResponses.InvoiceListResponse;
 import com.friendship.dto.response.BillingResponses.PaymentDto;
 import com.friendship.dto.response.BillingResponses.PaymentListResponse;
+import com.friendship.dto.response.CompanyWorkflowResponses.ExpenseDto;
 import com.friendship.dto.response.CrmDetailResponse;
+import com.friendship.modules.payments.service.PaymentGatewayContext;
+import com.friendship.modules.payments.service.PaymentIdempotencyService;
+import com.friendship.security.CustomUserDetails;
+import com.friendship.security.SecurityUtils;
 import com.friendship.service.BillingService;
+import com.friendship.service.ExpenseService;
 import com.friendship.util.RequestUtils;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -40,6 +50,8 @@ import org.springframework.web.bind.annotation.RestController;
 public class BillingController {
 
     private final BillingService billingService;
+    private final ExpenseService expenseService;
+    private final PaymentIdempotencyService idempotencyService;
 
     @GetMapping("/invoices")
     @PreAuthorize("hasAnyAuthority('*', 'billing:read')")
@@ -98,8 +110,27 @@ public class BillingController {
             @Valid @RequestBody PaymentRecordRequest request,
             HttpServletRequest httpRequest
     ) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(billingService.recordPayment(id, request, RequestUtils.resolveClientIp(httpRequest)));
+        String idempotencyKey = PaymentIdempotencyService.extractKey(httpRequest);
+        Long actorId = SecurityUtils.getCurrentUser().map(CustomUserDetails::getId).orElse(0L);
+        String ip = RequestUtils.resolveClientIp(httpRequest);
+        CrmDetailResponse<PaymentDto> response = idempotencyService.executeIdempotent(
+                "BILLING_INVOICE_PAYMENT:" + actorId + ":" + id,
+                idempotencyKey,
+                Map.of("actorId", actorId, "invoiceId", id, "request", request),
+                actorId,
+                HttpStatus.CREATED.value(),
+                new TypeReference<CrmDetailResponse<PaymentDto>>() {
+                },
+                () -> {
+                    PaymentGatewayContext.setIdempotencyKey(idempotencyKey);
+                    try {
+                        return billingService.recordPayment(id, request, ip);
+                    } finally {
+                        PaymentGatewayContext.clear();
+                    }
+                }
+        );
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
     @GetMapping("/payments")
@@ -123,8 +154,27 @@ public class BillingController {
             @Valid @RequestBody PaymentRecordRequest request,
             HttpServletRequest httpRequest
     ) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(billingService.recordPayment(null, request, RequestUtils.resolveClientIp(httpRequest)));
+        String idempotencyKey = PaymentIdempotencyService.extractKey(httpRequest);
+        Long actorId = SecurityUtils.getCurrentUser().map(CustomUserDetails::getId).orElse(0L);
+        String ip = RequestUtils.resolveClientIp(httpRequest);
+        CrmDetailResponse<PaymentDto> response = idempotencyService.executeIdempotent(
+                "BILLING_RECORD_PAYMENT:" + actorId,
+                idempotencyKey,
+                Map.of("actorId", actorId, "request", request),
+                actorId,
+                HttpStatus.CREATED.value(),
+                new TypeReference<CrmDetailResponse<PaymentDto>>() {
+                },
+                () -> {
+                    PaymentGatewayContext.setIdempotencyKey(idempotencyKey);
+                    try {
+                        return billingService.recordPayment(null, request, ip);
+                    } finally {
+                        PaymentGatewayContext.clear();
+                    }
+                }
+        );
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
     @PatchMapping("/payments/{id}/verify")
@@ -157,5 +207,53 @@ public class BillingController {
     ) {
         billingService.deleteInvoice(id, RequestUtils.resolveClientIp(httpRequest));
         return ResponseEntity.ok(new MessageResponse("Invoice deleted."));
+    }
+
+    @GetMapping("/expenses")
+    @PreAuthorize("hasAnyAuthority('*', 'billing:read', 'expenses:read')")
+    @Operation(summary = "List company and project expenses")
+    public ResponseEntity<PagedResponse<ExpenseDto>> listExpenses(
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) String category,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) Long projectId,
+            @RequestParam(defaultValue = "1") Integer page,
+            @RequestParam(defaultValue = "20") Integer pageSize
+    ) {
+        return ResponseEntity.ok(expenseService.listExpenses(search, category, status, projectId, page, pageSize));
+    }
+
+    @PostMapping("/expenses")
+    @PreAuthorize("hasAnyAuthority('*', 'billing:write', 'expenses:write')")
+    @Operation(summary = "Record a company or project expense")
+    public ResponseEntity<ExpenseDto> createExpense(
+            @Valid @RequestBody ExpenseUpsertRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(expenseService.createExpense(request, RequestUtils.resolveClientIp(httpRequest)));
+    }
+
+    @PatchMapping("/expenses/{id}/status")
+    @PreAuthorize("hasAnyAuthority('*', 'billing:write', 'expenses:write')")
+    @Operation(summary = "Update expense approval or reimbursement status")
+    public ResponseEntity<ExpenseDto> updateExpenseStatus(
+            @PathVariable Long id,
+            @Valid @RequestBody ExpenseStatusPatchRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        return ResponseEntity.ok(expenseService.updateExpenseStatus(
+                id, request, RequestUtils.resolveClientIp(httpRequest)));
+    }
+
+    @DeleteMapping("/expenses/{id}")
+    @PreAuthorize("hasAnyAuthority('*', 'billing:write', 'expenses:write')")
+    @Operation(summary = "Delete an expense record")
+    public ResponseEntity<MessageResponse> deleteExpense(
+            @PathVariable Long id,
+            HttpServletRequest httpRequest
+    ) {
+        expenseService.deleteExpense(id, RequestUtils.resolveClientIp(httpRequest));
+        return ResponseEntity.ok(new MessageResponse("Expense deleted."));
     }
 }

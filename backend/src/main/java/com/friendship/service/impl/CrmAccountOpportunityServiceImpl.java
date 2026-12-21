@@ -52,6 +52,7 @@ public class CrmAccountOpportunityServiceImpl implements CrmAccountOpportunitySe
     private final OpportunityStageHistoryRepository stageHistoryRepository;
     private final CrmMapper crmMapper;
     private final CrmLookupHelper helper;
+    private final OrganizationDeletionSupport organizationDeletionSupport;
 
     @Override
     @Transactional(readOnly = true)
@@ -401,9 +402,8 @@ public class CrmAccountOpportunityServiceImpl implements CrmAccountOpportunitySe
     public void deleteOrganization(Long id, String ipAddress) {
         Organization org = organizationRepository.findByIdAndDeletedAtIsNull(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Organization not found."));
-        org.setDeletedAt(Instant.now());
-        organizationRepository.save(org);
-        helper.audit("CRM_ORGANIZATION_DELETED", "ORGANIZATION", org.getId(), ipAddress);
+        organizationDeletionSupport.deleteOrganizationPermanently(org);
+        helper.audit("CRM_ORGANIZATION_DELETED", "ORGANIZATION", id, ipAddress);
     }
 
     @Override
@@ -411,9 +411,9 @@ public class CrmAccountOpportunityServiceImpl implements CrmAccountOpportunitySe
     public void deleteContact(Long id, String ipAddress) {
         Contact contact = contactRepository.findByIdAndDeletedAtIsNull(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Contact not found."));
-        contact.setDeletedAt(Instant.now());
-        contactRepository.save(contact);
-        helper.audit("CRM_CONTACT_DELETED", "CONTACT", contact.getId(), ipAddress);
+        contactRepository.delete(contact);
+        contactRepository.flush();
+        helper.audit("CRM_CONTACT_DELETED", "CONTACT", id, ipAddress);
     }
 
     @Override
@@ -421,9 +421,9 @@ public class CrmAccountOpportunityServiceImpl implements CrmAccountOpportunitySe
     public void deleteOpportunity(Long id, String ipAddress) {
         Opportunity opp = opportunityRepository.findByIdAndDeletedAtIsNull(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Opportunity not found."));
-        opp.setDeletedAt(Instant.now());
-        opportunityRepository.save(opp);
-        helper.audit("CRM_OPPORTUNITY_DELETED", "OPPORTUNITY", opp.getId(), ipAddress);
+        opportunityRepository.delete(opp);
+        opportunityRepository.flush();
+        helper.audit("CRM_OPPORTUNITY_DELETED", "OPPORTUNITY", id, ipAddress);
     }
 
     private OpportunityStageHistory recordStageHistory(Opportunity opp, OpportunityStage stage, String note) {

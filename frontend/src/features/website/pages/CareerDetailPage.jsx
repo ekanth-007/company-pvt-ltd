@@ -28,7 +28,7 @@ export function CareerDetailPage() {
         <section className="home-blueprint__band-light">
           <div className="home-blueprint__container max-w-4xl">
             <EmptyState
-              className="rounded-none border-[color:var(--bp-rule-dark-strong)] bg-[color:var(--bp-whiteprint)]"
+              className="border-[color:var(--bp-rule-dark-strong)] bg-[color:var(--bp-whiteprint)]"
               icon={Briefcase}
               title="Role Template Not Found"
               description={`We could not find a career role template matching "${slug || ''}". Browse all available role templates or contact our team directly.`}
@@ -115,7 +115,7 @@ export function CareerDetailPage() {
         <div className="home-blueprint__container max-w-5xl space-y-8">
           <Alert
             variant="warning"
-            className="rounded-none bp-reveal"
+            className="bp-reveal"
             title="Online Applications Paused — Backend Careers API Contract Pending"
           >
             <p>
@@ -185,7 +185,7 @@ export function CareerDetailPage() {
                     {role.niceToHave.map((item) => (
                       <li key={item} className="flex items-start gap-2.5">
                         <span
-                          className="mt-2 h-1.5 w-1.5 shrink-0 bg-[color:var(--bp-accent-signal)]"
+                          className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[color:var(--color-primary)]"
                           aria-hidden="true"
                         />
                         <span>{item}</span>
